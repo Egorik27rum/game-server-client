@@ -25,10 +25,16 @@ check_mode() (
     exit 1
 )
 
+if [[ ${1:-} == --check-mode ]]; then
+    shift
+    check_mode "$@"
+    exit
+fi
+
 flatpak_cmd=(flatpak run --user io.github.Egorik27rum.GameServerClient)
 for game in minecraft zomboid; do
     title='Minecraft Server Client'
     if [[ $game == zomboid ]]; then title='Project Zomboid Server Client'; fi
-    check_mode "$title" dist/linux/GameServerClient-x86_64.AppImage --game "$game" --demo
-    check_mode "$title" "${flatpak_cmd[@]}" --game "$game" --demo
+    xvfb-run -a bash "$0" --check-mode "$title" dist/linux/GameServerClient-x86_64.AppImage --game "$game" --demo
+    xvfb-run -a bash "$0" --check-mode "$title" "${flatpak_cmd[@]}" --game "$game" --demo
 done
