@@ -140,15 +140,18 @@ class AssistantTest(unittest.TestCase):
 
     def test_visibility_transitions(self):
         self.assertTrue(self.panel.isVisible())
-        self.window.open_file("servertest.ini", "motd=test")
-        self.assertTrue(self.panel.isVisible())
+        self.panel.message.setPlainText("Draft")
         self.window.toggle_console()
-        self.assertTrue(self.panel.isVisible())
-        self.window.assistant_button.click()
+        self.assertFalse(self.panel.isVisible())
+        self.window.open_file("servertest.ini", "motd=test")
+        self.window.toggle_console()
         self.assertFalse(self.panel.isVisible())
         self.window.close_tab(0)
+        self.assertTrue(self.panel.isVisible())
+        self.assertEqual(self.panel.message.toPlainText(), "Draft")
+        self.window.open_file("servertest.ini", "motd=test")
         self.assertFalse(self.panel.isVisible())
-        self.window.assistant_button.click()
+        self.window.close_tab(0)
         self.assertTrue(self.panel.isVisible())
 
     def test_access_modes_and_declined_action(self):

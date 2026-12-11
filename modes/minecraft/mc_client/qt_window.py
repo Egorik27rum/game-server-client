@@ -156,20 +156,7 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(self.make_editor())
         self.splitter.setStretchFactor(1, 1)
         stack.addWidget(self.splitter, 1)
-        self.workspace_splitter = QSplitter()
-        self.workspace_splitter.setObjectName("agentWorkspace")
-        self.workspace_splitter.setChildrenCollapsible(False)
-        self.workspace_splitter.setHandleWidth(5)
-        content.setMinimumHeight(315)
-        self.workspace_splitter.addWidget(workspace_scroll(content))
-        self.assistant = Assistant(self)
-        self.assistant.setMinimumHeight(520)
-        self.assistant.transcript.setMinimumHeight(72)
-        self.assistant.diff_view.setMinimumHeight(88)
-        self.assistant_scroll = workspace_scroll(self.assistant)
-        self.workspace_splitter.addWidget(self.assistant_scroll)
-        self.workspace_splitter.splitterMoved.connect(lambda *_: self.apply_width(self.width()))
-        layout.addWidget(self.workspace_splitter, 1)
+        layout.addWidget(workspace_scroll(content), 1)
         layout.addWidget(self.make_status_bar())
         if demo:
             self.populate_demo()
@@ -189,6 +176,7 @@ class MainWindow(QMainWindow):
                 self.command.setEnabled(False)
                 for control in self.server_buttons.values():
                     control.setEnabled(False)
+        self.update_assistant_visibility()
         self.install_shortcuts()
         self.apply_width(self.width())
 
@@ -406,7 +394,6 @@ class MainWindow(QMainWindow):
         cursor = self.output.textCursor()
         text = cursor.selectedText().replace("\u2029", "\n") if cursor.hasSelection() else self.output.toPlainText()
         self.assistant.attach_context("Консоль Minecraft", text[-10000:])
-        self.assistant_scroll.ensureWidgetVisible(self.assistant.message)
 
     def attach_editor(self):
         page = self.tabs.currentWidget()
@@ -414,7 +401,6 @@ class MainWindow(QMainWindow):
             cursor = page.editor.textCursor()
             text = cursor.selectedText().replace("\u2029", "\n") if cursor.hasSelection() else page.editor.toPlainText()
             self.assistant.attach_context(page.path, text[:10000])
-            self.assistant_scroll.ensureWidgetVisible(self.assistant.message)
 
     def set_quick_available(self, available):
         self.quick_available = available
@@ -477,7 +463,9 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(self.update_editor_status)
         self.tabs.currentChanged.connect(lambda: self.text_search.dismiss(focus=False)
                                          if self.text_search.target is not self.output else None)
-        column.addWidget(self.tabs, 1)
+        self.editor_stack = QStackedLayout()
+        column.addLayout(self.editor_stack, 1)
+        self.editor_stack.addWidget(self.tabs)
         self.save = button("Сохранить")
         self.save.setShortcut(QKeySequence(QKeySequence.StandardKey.Save))
         self.save.setEnabled(False)
@@ -486,12 +474,18 @@ class MainWindow(QMainWindow):
         corner, row = panel("editorToolbar", QHBoxLayout, (8, 0, 10, 0))
         self.attach_file_button = button("↗")
         self.attach_file_button.setAccessibleName("Приложить файл к задаче")
-        self.attach_file_button.setToolTip("Приложить выделение или содержимое файла к задаче")
+        self.attach_file_button.setToolTip("Добавить файл в контекст ассистента. Сверните консоль и закройте вкладки, чтобы открыть чат.")
         self.attach_file_button.setEnabled(False)
         self.attach_file_button.clicked.connect(self.attach_editor)
         row.addWidget(self.attach_file_button)
         row.addWidget(self.save)
         self.tabs.setCornerWidget(corner)
+        self.assistant = Assistant(self)
+        self.assistant.setMinimumHeight(345)
+        self.assistant.transcript.setMinimumHeight(92)
+        self.assistant_scroll = workspace_scroll(self.assistant)
+        self.editor_stack.addWidget(self.assistant_scroll)
+        self.tabs.currentChanged.connect(self.update_assistant_visibility)
         return widget
 
     def make_status_bar(self):
@@ -514,6 +508,7 @@ class MainWindow(QMainWindow):
     def toggle_console(self):
         if self.console_body.isHidden():
             self.console_body.show()
+            self.update_assistant_visibility()
             available = self.splitter.height() - self.splitter.handleWidth()
             self.splitter.setSizes([self._console_height, max(0, available - self._console_height)])
             self.collapse_button.setText("Свернуть ⌃")
@@ -521,32 +516,26 @@ class MainWindow(QMainWindow):
             self._console_height = self.console_body.height()
             self.console_body.hide()
             self.collapse_button.setText("Развернуть ⌄")
+            self.update_assistant_visibility()
+
+    def update_assistant_visibility(self, _index=None):
+        show_assistant = self.console_body.isHidden() and self.tabs.count() == 0
+        self.editor_stack.setCurrentWidget(self.assistant_scroll if show_assistant else self.tabs)
+        if not show_assistant:
+            self.assistant.cancel_request()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.apply_width(event.size().width())
         if event.oldSize().width() < 0:
-            if self.workspace_splitter.orientation() == Qt.Orientation.Horizontal:
-                self.workspace_splitter.setSizes([event.size().width() * 55 // 100, event.size().width() * 45 // 100])
-                self.apply_width(event.size().width())
             self._console_height = 163 if event.size().width() < 1150 else 181
             self.splitter.setSizes([self._console_height, self.height() - self._console_height - 105])
 
     def apply_width(self, width):
         self.update_button.setText("Проверить обновления" if width >= 980 else "Обновления")
         self.ssh_status.setVisible(width >= 820)
-        side_by_side = width >= 1180
-        orientation = Qt.Orientation.Horizontal if side_by_side else Qt.Orientation.Vertical
-        if self.workspace_splitter.orientation() != orientation:
-            self.workspace_splitter.setOrientation(orientation)
-            span = width if side_by_side else self.height() - 66
-            server_span = span * (55 if side_by_side else 35) // 100
-            self.workspace_splitter.setSizes([server_span, span - server_span])
-        workspace_width = width
-        if side_by_side:
-            workspace_width = self.workspace_splitter.sizes()[0] or width * 55 // 100
-        self.sidebar.setFixedWidth(250 if workspace_width >= 1100 else 210 if workspace_width >= 890 else 174)
-        console_width = workspace_width - self.sidebar.width()
+        self.sidebar.setFixedWidth(250 if width >= 1100 else 210 if width >= 890 else 174)
+        console_width = width - self.sidebar.width()
         self.console_title.setVisible(console_width >= 600)
         self.keyboard_help.setText("Горячие клавиши" if console_width >= 740 else "⌨")
         self.quick_button.setText("Быстрые команды" if console_width >= 740 else "Команды")

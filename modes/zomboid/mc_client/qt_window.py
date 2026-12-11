@@ -4,7 +4,7 @@ from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QContextMenuEvent, QColor, QKeySequence, QShortcut, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-    QSizePolicy, QSizeGrip, QSplitter, QStackedLayout, QTabBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSizeGrip, QSplitter, QStackedLayout, QTabBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .log_styles import LOG_COLORS, split_log
@@ -130,9 +130,6 @@ class MainWindow(QMainWindow):
         overlay.setCurrentWidget(glow)
         self.setCentralWidget(layers)
         layout.addWidget(self.make_header())
-        self.workspace_split = QSplitter(Qt.Orientation.Horizontal)
-        self.workspace_split.setChildrenCollapsible(False)
-        self.workspace_split.setHandleWidth(3)
         content, row = panel("content", QHBoxLayout)
         row.addWidget(self.make_sidebar())
         right, stack = panel("right", QVBoxLayout)
@@ -148,10 +145,7 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(self.make_editor())
         self.splitter.setStretchFactor(1, 1)
         stack.addWidget(self.splitter, 1)
-        self.workspace_split.addWidget(content)
-        self.assistant = Assistant(self)
-        self.workspace_split.addWidget(self.assistant)
-        layout.addWidget(self.workspace_split, 1)
+        layout.addWidget(content, 1)
         layout.addWidget(self.make_status_bar())
         if demo:
             self.populate_demo()
@@ -171,6 +165,7 @@ class MainWindow(QMainWindow):
                 self.connection_button.clicked.connect(self.configure_profile)
                 self.setProperty("localSettingsConnected", True)
                 self.disable_console_commands()
+        self.update_assistant_visibility()
         self.install_shortcuts()
         self.apply_width(self.width())
 
@@ -294,11 +289,6 @@ class MainWindow(QMainWindow):
         self.game_button.setToolTip("Переключить игру")
         self.game_button.clicked.connect(lambda: switch_game(self, "zomboid", STYLE))
         row.addWidget(self.game_button)
-        self.assistant_button = button("Ассистент", flat=True)
-        self.assistant_button.setCheckable(True)
-        self.assistant_button.setChecked(True)
-        self.assistant_button.toggled.connect(lambda visible: self.assistant.setVisible(visible))
-        row.addWidget(self.assistant_button)
         for symbol, title, action in (
             ("−", "Свернуть окно", self.showMinimized),
             ("□", "Развернуть окно", self.toggle_maximized),
@@ -491,7 +481,9 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(self.update_editor_status)
         self.tabs.currentChanged.connect(lambda: self.text_search.dismiss(focus=False)
                                          if self.text_search.target is not self.output else None)
-        column.addWidget(self.tabs, 1)
+        self.editor_stack = QStackedLayout()
+        column.addLayout(self.editor_stack, 1)
+        self.editor_stack.addWidget(self.tabs)
         self.save = button("Сохранить")
         self.save.setShortcut(QKeySequence(QKeySequence.StandardKey.Save))
         self.save.setEnabled(False)
@@ -499,23 +491,30 @@ class MainWindow(QMainWindow):
                              else "Сохранить на сервере (Ctrl+S)")
         corner, row = panel("editorToolbar", QHBoxLayout, (8, 0, 10, 0))
         context = button("+ В чат", flat=True)
-        context.setToolTip("Прикрепить выделение или содержимое активного файла")
+        context.setToolTip("Добавить файл в контекст ассистента. Сверните консоль и закройте вкладки, чтобы открыть чат.")
         context.clicked.connect(self.attach_editor_context)
         row.addWidget(context)
         row.addWidget(self.save)
         self.tabs.setCornerWidget(corner)
+        self.assistant = Assistant(self)
+        self.assistant.setMinimumHeight(345)
+        self.assistant.transcript.setMinimumHeight(92)
+        self.assistant_scroll = QScrollArea()
+        self.assistant_scroll.setObjectName("workspaceScroll")
+        self.assistant_scroll.setWidgetResizable(True)
+        self.assistant_scroll.setWidget(self.assistant)
+        self.editor_stack.addWidget(self.assistant_scroll)
+        self.tabs.currentChanged.connect(self.update_assistant_visibility)
         return widget
 
     def attach_console_context(self):
         text = self.output.textCursor().selectedText().replace("\u2029", "\n")
-        self.assistant_button.setChecked(True)
         self.assistant.attach_context("Консоль Project Zomboid", text or self.output.toPlainText()[-12000:])
 
     def attach_editor_context(self):
         page = self.tabs.currentWidget()
         if page is not None:
             text = page.editor.textCursor().selectedText().replace("\u2029", "\n")
-            self.assistant_button.setChecked(True)
             self.assistant.attach_context(page.path, text or page.editor.toPlainText())
 
     def make_status_bar(self):
@@ -538,6 +537,7 @@ class MainWindow(QMainWindow):
     def toggle_console(self):
         if self.console_body.isHidden():
             self.console_body.show()
+            self.update_assistant_visibility()
             available = self.splitter.height() - self.splitter.handleWidth()
             self.splitter.setSizes([self._console_height, max(0, available - self._console_height)])
             self.collapse_button.setText("Свернуть ⌃")
@@ -545,6 +545,13 @@ class MainWindow(QMainWindow):
             self._console_height = self.console_body.height()
             self.console_body.hide()
             self.collapse_button.setText("Развернуть ⌄")
+            self.update_assistant_visibility()
+
+    def update_assistant_visibility(self, _index=None):
+        show_assistant = self.console_body.isHidden() and self.tabs.count() == 0
+        self.editor_stack.setCurrentWidget(self.assistant_scroll if show_assistant else self.tabs)
+        if not show_assistant:
+            self.assistant.cancel_request()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -554,21 +561,16 @@ class MainWindow(QMainWindow):
             self.splitter.setSizes([self._console_height, self.height() - self._console_height - 105])
 
     def apply_width(self, width):
-        orientation = Qt.Orientation.Horizontal if width >= 1220 else Qt.Orientation.Vertical
-        if self.workspace_split.orientation() != orientation or not self.isVisible():
-            self.workspace_split.setOrientation(orientation)
-            self.workspace_split.setSizes([width * 54 // 100, width * 46 // 100])
-        server_width = width * 54 // 100 if orientation == Qt.Orientation.Horizontal else width
         self.update_button.setText("Проверить обновления" if width >= 980 else "Обновления")
-        self.sidebar.setFixedWidth(235 if server_width >= 1100 else 185 if server_width >= 900 else 160)
-        self.console_title.setVisible(server_width >= 900)
-        self.keyboard_help.setText("Горячие клавиши" if server_width >= 980 else "⌨")
-        self.quick_button.setText("Быстрые команды" if server_width >= 900 else "Команды")
-        self.server_buttons["restart"].setText("Перезапуск" if server_width < 900 else "Перезапустить")
-        self.server_buttons["save"].setText("Сохранить" if server_width < 900 else "Сохранить мир")
+        self.sidebar.setFixedWidth(235 if width >= 1100 else 185 if width >= 900 else 160)
+        self.console_title.setVisible(width >= 900)
+        self.keyboard_help.setText("Горячие клавиши" if width >= 980 else "⌨")
+        self.quick_button.setText("Быстрые команды" if width >= 900 else "Команды")
+        self.server_buttons["restart"].setText("Перезапуск" if width < 900 else "Перезапустить")
+        self.server_buttons["save"].setText("Сохранить" if width < 900 else "Сохранить мир")
         self.quick_button.setAccessibleName("Быстрые команды")
         for index in range(self.tabs.count()):
-            self.tabs.widget(index).minimap.setVisible(server_width >= 1150)
+            self.tabs.widget(index).minimap.setVisible(width >= 1150)
 
     def can_close(self):
         if hasattr(self.connection, "can_close") and not self.connection.can_close():

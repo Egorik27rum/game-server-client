@@ -143,13 +143,18 @@ class AssistantTest(unittest.TestCase):
 
     def test_visibility_transitions(self):
         self.assertTrue(self.panel.isVisible())
-        self.window.open_file("server.properties", "motd=test")
-        self.assertTrue(self.panel.isVisible())
+        self.panel.message.setPlainText("Draft")
         self.window.toggle_console()
-        self.assertTrue(self.panel.isVisible())
+        self.assertFalse(self.panel.isVisible())
+        self.window.open_file("server.properties", "motd=test")
+        self.window.toggle_console()
+        self.assertFalse(self.panel.isVisible())
         self.window.close_tab(0)
         self.assertTrue(self.panel.isVisible())
-        self.window.toggle_console()
+        self.assertEqual(self.panel.message.toPlainText(), "Draft")
+        self.window.open_file("server.properties", "motd=test")
+        self.assertFalse(self.panel.isVisible())
+        self.window.close_tab(0)
         self.assertTrue(self.panel.isVisible())
 
     def test_attach_file_selection(self):

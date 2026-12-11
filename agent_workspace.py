@@ -123,7 +123,8 @@ class AgentWorkspaceMixin:
         self.context_label.setText(label[:36] + "  ×")
         self.context_label.setToolTip(label)
         self.context_label.show()
-        self.message.setFocus()
+        if self.isVisible():
+            self.message.setFocus()
 
     def clear_context(self):
         self.context = None

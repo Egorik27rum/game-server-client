@@ -56,6 +56,9 @@ class Disclosure(QWidget):
         outer.addWidget(self.header)
 
         self.body = QWidget()
+        if summary:
+            self.body.setObjectName("traceTimeline")
+            self.body.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.body.setMaximumHeight(0)
         self.body.hide()
         outer.addWidget(self.body)
@@ -71,7 +74,7 @@ class Disclosure(QWidget):
 
     def set_title(self, title):
         self.title = title
-        self.header.setText(("⌄  " if self.header.isChecked() else "›  ") + title)
+        self.header.setText(title + ("  ⌄" if self.header.isChecked() else "  ›"))
         self.header.setToolTip(title)
 
     def toggle(self, opened):

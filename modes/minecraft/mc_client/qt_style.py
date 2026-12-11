@@ -59,18 +59,21 @@ QScrollArea#assistantTranscript, QWidget#transcriptViewport, QWidget#transcriptP
     background: transparent; border: 0;
 }
 QLabel#transcriptMessage {
-    padding: 6px 8px; border: 1px solid transparent;
+    padding: 5px 8px; border: 0; color: #c5d3e6;
 }
 QLabel#transcriptMessage[messageRole="user"] {
-    background: #182437; border: 1px solid #25344b; border-radius: 6px;
+    background: #182437; border-radius: 6px; color: #c5d3e6;
 }
+QLabel#transcriptMessage[messageRole="tool"] { color: #a4b7cf; }
 QPushButton#traceHeader, QPushButton#traceStepHeader {
-    text-align: left; background: transparent; border: 1px solid #25344b;
-    border-radius: 5px; padding: 4px 7px; color: #6ccaff;
+    text-align: left; background: transparent; border: 0;
+    border-radius: 4px; padding: 3px 6px; color: #829ab7;
 }
-QPushButton#traceHeader:hover, QPushButton#traceStepHeader:hover { background: #182437; }
-QPushButton#traceHeader:focus, QPushButton#traceStepHeader:focus { border-color: #6ccaff; }
-QPushButton#traceStepHeader { color: #a4b7cf; }
+QPushButton#traceHeader:hover, QPushButton#traceStepHeader:hover {
+    background: #182437; color: #c5d3e6;
+}
+QPushButton#traceHeader:focus, QPushButton#traceStepHeader:focus { color: #6ccaff; }
+QWidget#traceTimeline { border-left: 1px solid #202e42; }
 QWidget#traceConsole { background: #0e1726; border: 1px solid #25344b; border-radius: 7px; }
 QWidget#assistantPanel QPlainTextEdit#traceOutput {
     background: #0e1726; border: 0; color: #e5edf7; font: 12px "Consolas"; padding: 0;
