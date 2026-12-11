@@ -33,7 +33,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends flatpak desktop-file-utils xvfb xauth xdotool dbus-x11 \
             libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 \
-            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 fonts-dejavu-core
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 fonts-dejavu-core
           python -m pip install -r modes/zomboid/requirements-qt.txt PyInstaller==6.22.3
       - name: Build AppImage and Flatpak
         run: |
