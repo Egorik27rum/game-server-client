@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+.venv-qt/
+build/
+dist/
+*.spec
+/neoforge-completion/mcclient-completion.jar
