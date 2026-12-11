@@ -1,8 +1,10 @@
 import os
+from pathlib import Path
 import unittest
 from concurrent.futures import Future
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -12,6 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from mc_client.qt_window import MainWindow
+from mc_client.local_files import LocalFiles
 
 
 class AssistantTest(unittest.TestCase):
@@ -28,11 +31,12 @@ class AssistantTest(unittest.TestCase):
             self.window.close_tab(0)
         self.window.toggle_console()
         self.app.processEvents()
+        self.panel.reset()
 
     def test_migrates_provider_without_losing_model(self):
         for old_provider, provider, connection in (
             ("app", "codex", "cli"), ("codex", "codex", "cli"),
-            ("api", "codex", "api"), ("claude", "claude", "cli"),
+            ("api", "api", "api"), ("claude", "claude", "cli"),
         ):
             with self.subTest(old_provider=old_provider), TemporaryDirectory() as directory:
                 settings = QSettings(os.path.join(directory, "assistant.ini"), QSettings.Format.IniFormat)
@@ -42,7 +46,7 @@ class AssistantTest(unittest.TestCase):
                     window = MainWindow(None, demo=True)
                 try:
                     panel = window.assistant
-                    self.assertEqual(panel.provider.count(), 2)
+                    self.assertEqual(panel.provider.count(), 3)
                     self.assertEqual(panel.provider.currentData(), provider)
                     self.assertEqual(settings.value("codexConnection", "cli"), connection)
                     self.assertEqual(settings.value("model"), "existing-model")
@@ -133,13 +137,59 @@ class AssistantTest(unittest.TestCase):
     def test_visibility_transitions(self):
         self.assertTrue(self.panel.isVisible())
         self.window.open_file("server.properties", "motd=test")
-        self.assertFalse(self.panel.isVisible())
-        self.window.toggle_console()
-        self.assertFalse(self.panel.isVisible())
-        self.window.close_tab(0)
-        self.assertFalse(self.panel.isVisible())
+        self.assertTrue(self.panel.isVisible())
         self.window.toggle_console()
         self.assertTrue(self.panel.isVisible())
+        self.window.close_tab(0)
+        self.assertTrue(self.panel.isVisible())
+        self.window.toggle_console()
+        self.assertTrue(self.panel.isVisible())
+
+    def test_attach_file_selection(self):
+        while self.window.tabs.count():
+            self.window.close_tab(0)
+        self.window.open_file("server.properties", "motd=First\nmax-players=20")
+        editor = self.window.tabs.currentWidget().editor
+        editor.selectAll()
+        with patch.object(self.panel, "attach_context") as attach:
+            self.window.attach_file_button.click()
+        attach.assert_called_once_with("server.properties", "motd=First\nmax-players=20")
+
+    def test_apply_and_rollback_preserve_backup_and_reject_stale_snapshot(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "server.properties"
+            original = b"\xef\xbb\xbfmax-players=24\r\nmotd=Realm\r\n"
+            path.write_bytes(original)
+            files = LocalFiles(root)
+            self.window.demo = False
+            self.window.files = SimpleNamespace(files=files)
+            self.addCleanup(setattr, self.window, "files", None)
+            self.panel.settings = QSettings(str(root / "assistant.ini"), QSettings.Format.IniFormat)
+            self.panel.scope = self.panel.current_scope()
+            self.panel.snapshots[path.name] = files.read(path.name)[0]
+            self.panel.stage_change(path.name, "max-players=12\nmotd=Realm\n")
+            self.assertIn("-max-players=24", self.panel.diff_view.toPlainText())
+
+            self.panel.apply_change.click()
+            self.panel.job[0].result(timeout=3)
+            self.panel.poll()
+            backup, = root.glob("server.properties.*.bak")
+            self.assertEqual(backup.read_bytes(), original)
+            self.assertEqual(path.read_bytes(), original.replace(b"24", b"12"))
+
+            self.panel.rollback_change.click()
+            self.panel.job[0].result(timeout=3)
+            self.panel.poll()
+            self.assertEqual(path.read_bytes(), original)
+
+            path.write_bytes(b"max-players=8\n")
+            self.panel.apply_change.click()
+            with self.assertRaisesRegex(ValueError, "Перечитайте конфигурацию"):
+                self.panel.job[0].result(timeout=3)
+            self.panel.poll()
+            self.assertEqual(path.read_bytes(), b"max-players=8\n")
+            self.assertEqual(list(root.glob("*.bak")), [backup])
 
     def test_access_modes_and_declined_action(self):
         session = Mock()
@@ -156,8 +206,10 @@ class AssistantTest(unittest.TestCase):
                 dispatch.assert_not_called()
                 self.panel.mode.setCurrentIndex(2)
                 self.panel.apply_result(result, Event())
+                dispatch.assert_not_called()
+                self.panel.apply_result(dict(action="command", argument="list", text=""), Event())
                 dispatch.assert_called_once()
-                confirm.assert_called_once()
+                self.assertEqual(confirm.call_count, 2)
 
     def test_cancel_and_profile_change_discard_provider_results(self):
         for change in (False, True):

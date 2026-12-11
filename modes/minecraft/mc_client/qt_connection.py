@@ -236,7 +236,7 @@ class Connection(QObject):
             return
         if action in ("stop", "restart"):
             prompt = "Остановить сервер?" if action == "stop" else "Перезапустить сервер?"
-            answer = QMessageBox.question(self.window, "Minecraft Server Client", prompt,
+            answer = QMessageBox.question(self.window, "RealmDesk · Minecraft", prompt,
                                           defaultButton=QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes or session is not self.session:
                 return

@@ -48,7 +48,7 @@ class UpdateCheck(QObject):
             return
         installation = installed_client()
         if installation is None:
-            QMessageBox.information(self.window, "РћР±РЅРѕРІР»РµРЅРёРµ", "РћС‚РєСЂРѕР№С‚Рµ РєР»РёРµРЅС‚, СѓСЃС‚Р°РЅРѕРІР»РµРЅРЅС‹Р№ РѕС„РёС†РёР°Р»СЊРЅС‹Рј Setup.")
+            QMessageBox.information(self.window, "Обновление", "Откройте клиент, установленный официальным Setup.")
             return
         directory, current = installation
         self.submit(latest_release, current, done=lambda release: self.offer(directory, release))
@@ -63,7 +63,7 @@ class UpdateCheck(QObject):
         try:
             done(future.result())
         except (OSError, ValueError, KeyError) as error:
-            QMessageBox.warning(self.window, "РћР±РЅРѕРІР»РµРЅРёРµ", str(error))
+            QMessageBox.warning(self.window, "Обновление", str(error))
 
     def offer_linux(self, release, image=None):
         if release is None:
@@ -83,10 +83,10 @@ class UpdateCheck(QObject):
 
     def offer(self, directory, release):
         if release is None:
-            QMessageBox.information(self.window, "РћР±РЅРѕРІР»РµРЅРёРµ", "РЈСЃС‚Р°РЅРѕРІР»РµРЅР° Р°РєС‚СѓР°Р»СЊРЅР°СЏ РІРµСЂСЃРёСЏ.")
+            QMessageBox.information(self.window, "Обновление", "Установлена актуальная версия.")
             return
         tag, url, digest, size = release
-        if QMessageBox.question(self.window, "РћР±РЅРѕРІР»РµРЅРёРµ", f"РЎРєР°С‡Р°С‚СЊ Рё СѓСЃС‚Р°РЅРѕРІРёС‚СЊ {tag}?") == QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self.window, "Обновление", f"Скачать и установить {tag}?") == QMessageBox.StandardButton.Yes:
             self.submit(download_setup, url, digest, size, done=lambda setup: self.install(directory, setup))
 
     def install(self, directory, setup):

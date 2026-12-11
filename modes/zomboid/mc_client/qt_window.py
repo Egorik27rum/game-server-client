@@ -17,6 +17,7 @@ from .qt_glow import WorkspaceGlow
 from .qt_quick_commands import QuickCommands
 from .qt_search import TextSearch
 from .qt_style import STYLE
+from .qt_assistant import Assistant
 from game_picker import switch_game
 
 from qt_updates import UpdateCheck
@@ -106,13 +107,15 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.demo = demo
         self.conflict = conflict
+        self.profile = profile
+        self.host = host
         self.connection = None
         self.files = None
         self.copied_remote_file = None
         self.quick_commands = None
         self.quick_available = demo
         self._console_height = 220
-        self.setWindowTitle("Project Zomboid Server Client")
+        self.setWindowTitle("RealmDesk · Project Zomboid")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setMinimumSize(720, 440)
         self.resize(1440, 860)
@@ -127,6 +130,9 @@ class MainWindow(QMainWindow):
         overlay.setCurrentWidget(glow)
         self.setCentralWidget(layers)
         layout.addWidget(self.make_header())
+        self.workspace_split = QSplitter(Qt.Orientation.Horizontal)
+        self.workspace_split.setChildrenCollapsible(False)
+        self.workspace_split.setHandleWidth(3)
         content, row = panel("content", QHBoxLayout)
         row.addWidget(self.make_sidebar())
         right, stack = panel("right", QVBoxLayout)
@@ -142,25 +148,75 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(self.make_editor())
         self.splitter.setStretchFactor(1, 1)
         stack.addWidget(self.splitter, 1)
-        layout.addWidget(content, 1)
+        self.workspace_split.addWidget(content)
+        self.assistant = Assistant(self)
+        self.workspace_split.addWidget(self.assistant)
+        layout.addWidget(self.workspace_split, 1)
         layout.addWidget(self.make_status_bar())
         if demo:
             self.populate_demo()
+            if not conflict:
+                self.assistant.seed_demo()
         else:
             from .qt_connection import Connection
             from .qt_files import FileWorkspace
 
             self.files = FileWorkspace(self)
-            if host:
+            if profile and profile.mode == "local":
+                self.attach_local(profile)
+            elif host:
                 self.connection = Connection(self, host, profile=profile)
             else:
-                self.connection_button.hide()
-                self.send.setEnabled(False)
-                self.command.setEnabled(False)
-                for control in self.server_buttons.values():
-                    control.setEnabled(False)
+                self.connection_button.setText("Настроить")
+                self.connection_button.clicked.connect(self.configure_profile)
+                self.setProperty("localSettingsConnected", True)
+                self.disable_console_commands()
         self.install_shortcuts()
         self.apply_width(self.width())
+
+    def disable_console_commands(self):
+        self.set_quick_available(False)
+        self.send.setEnabled(False)
+        self.command.setEnabled(False)
+        for control in self.server_buttons.values():
+            control.setEnabled(False)
+
+    def configure_profile(self):
+        from .qt_connection import Connection
+        from .qt_setup import Setup
+
+        dialog = Setup(self, self.profile)
+        if not dialog.exec():
+            return
+        self.profile = dialog.profile
+        self.host = self.profile.host
+        if self.profile.mode == "local":
+            self.attach_local(self.profile)
+        else:
+            self.connection_button.clicked.disconnect(self.configure_profile)
+            self.setProperty("localSettingsConnected", False)
+            self.connection = Connection(self, self.host, profile=self.profile)
+
+    def attach_local(self, profile):
+        from .local_files import LocalFiles
+
+        self.disable_console_commands()
+        self.connection_button.setText("Настроить")
+        if not self.property("localSettingsConnected"):
+            self.connection_button.clicked.connect(self.configure_profile)
+            self.setProperty("localSettingsConnected", True)
+        self.ssh_status.setText("●  Локальные файлы")
+        self.ssh_status.setStyleSheet("color: #d0b1fa")
+        self.ssh_status.setToolTip(profile.directory)
+        self.output.clear()
+        try:
+            files = LocalFiles(profile.directory)
+        except (OSError, ValueError) as error:
+            self.files.attach(None)
+            self.files.set_status("Ошибка", str(error))
+        else:
+            self.files.attach(files.session, files=files)
+            self.output.setPlainText(files.log_tail())
 
     def install_shortcuts(self):
         self.text_search.bind(self, self.find_text)
@@ -223,7 +279,7 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(12, 0, 8, 0)
         row.setSpacing(8)
         widget.setFixedHeight(36)
-        row.addWidget(label("Project Zomboid Server Client", name="title"))
+        row.addWidget(label("RealmDesk · Project Zomboid", name="title"))
         row.addStretch()
         self.ssh_status = label("")
         row.addWidget(self.ssh_status)
@@ -238,6 +294,11 @@ class MainWindow(QMainWindow):
         self.game_button.setToolTip("Переключить игру")
         self.game_button.clicked.connect(lambda: switch_game(self, "zomboid", STYLE))
         row.addWidget(self.game_button)
+        self.assistant_button = button("Ассистент", flat=True)
+        self.assistant_button.setCheckable(True)
+        self.assistant_button.setChecked(True)
+        self.assistant_button.toggled.connect(lambda visible: self.assistant.setVisible(visible))
+        row.addWidget(self.assistant_button)
         for symbol, title, action in (
             ("−", "Свернуть окно", self.showMinimized),
             ("□", "Развернуть окно", self.toggle_maximized),
@@ -362,6 +423,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self.command, 1)
         self.send = button("Отправить", name="send")
         row.addWidget(self.send)
+        context = button("+ В чат", flat=True)
+        context.setToolTip("Прикрепить выделенные строки или конец журнала к сообщению")
+        context.clicked.connect(self.attach_console_context)
+        row.addWidget(context)
         column.addWidget(form)
         return widget
 
@@ -427,21 +492,31 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(lambda: self.text_search.dismiss(focus=False)
                                          if self.text_search.target is not self.output else None)
         column.addWidget(self.tabs, 1)
-        from .qt_assistant import Assistant
-
-        self.assistant = Assistant(self)
-        self.assistant.hide()
-        column.addWidget(self.assistant, 1)
-        self.tabs.currentChanged.connect(self.update_assistant_visibility)
         self.save = button("Сохранить")
         self.save.setShortcut(QKeySequence(QKeySequence.StandardKey.Save))
         self.save.setEnabled(False)
         self.save.setToolTip("Демонстрационные файлы хранятся в памяти" if self.demo
                              else "Сохранить на сервере (Ctrl+S)")
         corner, row = panel("editorToolbar", QHBoxLayout, (8, 0, 10, 0))
+        context = button("+ В чат", flat=True)
+        context.setToolTip("Прикрепить выделение или содержимое активного файла")
+        context.clicked.connect(self.attach_editor_context)
+        row.addWidget(context)
         row.addWidget(self.save)
         self.tabs.setCornerWidget(corner)
         return widget
+
+    def attach_console_context(self):
+        text = self.output.textCursor().selectedText().replace("\u2029", "\n")
+        self.assistant_button.setChecked(True)
+        self.assistant.attach_context("Консоль Project Zomboid", text or self.output.toPlainText()[-12000:])
+
+    def attach_editor_context(self):
+        page = self.tabs.currentWidget()
+        if page is not None:
+            text = page.editor.textCursor().selectedText().replace("\u2029", "\n")
+            self.assistant_button.setChecked(True)
+            self.assistant.attach_context(page.path, text or page.editor.toPlainText())
 
     def make_status_bar(self):
         widget, row = panel("statusBar", QHBoxLayout, (12, 0, 12, 0), 13)
@@ -471,15 +546,6 @@ class MainWindow(QMainWindow):
             self.console_body.hide()
             self.collapse_button.setText("Развернуть ⌄")
 
-        self.update_assistant_visibility()
-
-    def update_assistant_visibility(self, _index=None):
-        visible = self.console_body.isHidden() and self.tabs.count() == 0
-        self.tabs.setVisible(not visible)
-        self.assistant.setVisible(visible)
-        if not visible:
-            self.assistant.cancel_request()
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.apply_width(event.size().width())
@@ -488,14 +554,21 @@ class MainWindow(QMainWindow):
             self.splitter.setSizes([self._console_height, self.height() - self._console_height - 105])
 
     def apply_width(self, width):
+        orientation = Qt.Orientation.Horizontal if width >= 1220 else Qt.Orientation.Vertical
+        if self.workspace_split.orientation() != orientation or not self.isVisible():
+            self.workspace_split.setOrientation(orientation)
+            self.workspace_split.setSizes([width * 54 // 100, width * 46 // 100])
+        server_width = width * 54 // 100 if orientation == Qt.Orientation.Horizontal else width
         self.update_button.setText("Проверить обновления" if width >= 980 else "Обновления")
-        self.sidebar.setFixedWidth(250 if width >= 1150 else 210 if width >= 900 else 185)
-        self.console_title.setVisible(width >= 850)
-        self.keyboard_help.setText("Горячие клавиши" if width >= 980 else "⌨")
-        self.quick_button.setText("Быстрые команды" if width >= 850 else "Команды")
+        self.sidebar.setFixedWidth(235 if server_width >= 1100 else 185 if server_width >= 900 else 160)
+        self.console_title.setVisible(server_width >= 900)
+        self.keyboard_help.setText("Горячие клавиши" if server_width >= 980 else "⌨")
+        self.quick_button.setText("Быстрые команды" if server_width >= 900 else "Команды")
+        self.server_buttons["restart"].setText("Перезапуск" if server_width < 900 else "Перезапустить")
+        self.server_buttons["save"].setText("Сохранить" if server_width < 900 else "Сохранить мир")
         self.quick_button.setAccessibleName("Быстрые команды")
         for index in range(self.tabs.count()):
-            self.tabs.widget(index).minimap.setVisible(width >= 1150)
+            self.tabs.widget(index).minimap.setVisible(server_width >= 1150)
 
     def can_close(self):
         if hasattr(self.connection, "can_close") and not self.connection.can_close():

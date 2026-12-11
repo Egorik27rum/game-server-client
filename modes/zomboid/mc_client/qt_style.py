@@ -53,6 +53,18 @@ QTreeWidget#assistantActivityTree {
 }
 QPlainTextEdit#assistantTranscript { padding: 8px; }
 QPlainTextEdit#assistantInput { padding: 2px 3px; }
+QWidget#assistantPanel QListWidget {
+    background: #16172f; border: 1px solid #343454; border-radius: 6px; outline: 0;
+}
+QWidget#assistantPanel QListWidget::item { padding: 6px 5px; }
+QWidget#assistantPanel QListWidget::item:selected { background: #34365c; color: #eeedfa; }
+QWidget#assistantPanel QPlainTextEdit[readOnly="true"] {
+    background: #131428; border: 1px solid #343454; border-radius: 6px;
+    color: #eeedfa; padding: 6px;
+}
+QWidget#assistantPanel QPlainTextEdit#assistantTranscript {
+    background: transparent; border: none; padding: 8px;
+}
 QComboBox { background: #252744; border: 1px solid #343454; border-radius: 5px; padding: 5px 8px; }
 QComboBox QAbstractItemView { background: #252744; color: #eeedfa; selection-background-color: #3e3a69; }
 QLineEdit:focus { border-color: #8179bc; }

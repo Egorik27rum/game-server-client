@@ -1,0 +1,123 @@
+name: RealmDesk release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      value: ${{ steps.tag.outputs.value }}
+    steps:
+      - id: tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/linux.yml
+    with:
+      version: ${{ needs.version.outputs.value }}
+
+  windows:
+    needs: version
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build Windows Setup
+        shell: pwsh
+        run: |
+          python -m pip install -r modes/zomboid/requirements-qt.txt PyInstaller==6.22.3
+          if ($LASTEXITCODE -ne 0) { throw 'Python dependency installation failed' }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc) -or [version](Get-Item $iscc).VersionInfo.FileVersion -lt [version]'6.6.0') {
+            choco upgrade innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          $archive = Join-Path $env:RUNNER_TEMP 'openssh.zip'
+          $url = 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64.zip'
+          Invoke-WebRequest $url -OutFile $archive
+          $expected = 'b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957'
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'OpenSSH archive checksum mismatch'
+          }
+          $ssh = Join-Path $env:RUNNER_TEMP 'openssh'
+          Expand-Archive $archive $ssh
+          ./build.ps1 -InnoCompiler $iscc -OpenSshDirectory (Join-Path $ssh 'OpenSSH-Win64') -Version $env:VERSION
+      - name: Verify installed games
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP 'RealmDesk'
+          $flags = @(('/DIR="{0}"' -f $destination), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          $setup = Start-Process ./dist/GameServerClient-Setup-x64.exe -Wait -PassThru -ArgumentList $flags
+          if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
+          & (Join-Path $destination 'openssh/ssh.exe') -V
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled OpenSSH failed to run' }
+          foreach ($game in 'minecraft', 'zomboid') {
+            $app = Start-Process (Join-Path $destination 'GameServerClient.exe') -PassThru -ArgumentList @('--game', $game, '--demo')
+            try {
+              $visible = $false
+              for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                $app.Refresh()
+                if ($app.HasExited) { throw "$game exited early with $($app.ExitCode)" }
+                if ($app.MainWindowTitle.StartsWith('RealmDesk')) { $visible = $true; break }
+                Start-Sleep -Seconds 1
+              }
+              if (!$visible) { throw "$game window did not appear" }
+            } finally {
+              if (!$app.HasExited) { Stop-Process -Id $app.Id }
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/GameServerClient-Setup-x64.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [version, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish stable release with all three assets
+        run: |
+          assets=(
+            release/GameServerClient-Setup-x64.exe
+            release/GameServerClient-x86_64.AppImage
+            release/GameServerClient-x86_64.flatpak
+          )
+          for asset in "${assets[@]}"; do test -s "$asset" || exit 1; done
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "RealmDesk $VERSION" --notes-file "docs/releases/$VERSION.md"
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

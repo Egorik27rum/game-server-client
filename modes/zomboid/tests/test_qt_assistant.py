@@ -23,6 +23,7 @@ class AssistantTest(unittest.TestCase):
         self.window = MainWindow(None, demo=True)
         self.window.show()
         self.panel = self.window.assistant
+        self.panel.reset()
         self.addCleanup(self.window.close)
         while self.window.tabs.count():
             self.window.close_tab(0)
@@ -32,7 +33,7 @@ class AssistantTest(unittest.TestCase):
     def test_migrates_provider_without_losing_model(self):
         for old_provider, provider, connection in (
             ("app", "codex", "cli"), ("codex", "codex", "cli"),
-            ("api", "codex", "api"), ("claude", "claude", "cli"),
+            ("api", "api", "api"), ("claude", "claude", "cli"),
         ):
             with self.subTest(old_provider=old_provider), TemporaryDirectory() as directory:
                 settings = QSettings(os.path.join(directory, "assistant.ini"), QSettings.Format.IniFormat)
@@ -42,7 +43,7 @@ class AssistantTest(unittest.TestCase):
                     window = MainWindow(None, demo=True)
                 try:
                     panel = window.assistant
-                    self.assertEqual(panel.provider.count(), 2)
+                    self.assertEqual(panel.provider.count(), 3)
                     self.assertEqual(panel.provider.currentData(), provider)
                     self.assertEqual(settings.value("codexConnection", "cli"), connection)
                     self.assertEqual(settings.value("model"), "existing-model")
@@ -133,12 +134,14 @@ class AssistantTest(unittest.TestCase):
     def test_visibility_transitions(self):
         self.assertTrue(self.panel.isVisible())
         self.window.open_file("servertest.ini", "motd=test")
-        self.assertFalse(self.panel.isVisible())
+        self.assertTrue(self.panel.isVisible())
         self.window.toggle_console()
+        self.assertTrue(self.panel.isVisible())
+        self.window.assistant_button.click()
         self.assertFalse(self.panel.isVisible())
         self.window.close_tab(0)
         self.assertFalse(self.panel.isVisible())
-        self.window.toggle_console()
+        self.window.assistant_button.click()
         self.assertTrue(self.panel.isVisible())
 
     def test_access_modes_and_declined_action(self):
@@ -156,8 +159,11 @@ class AssistantTest(unittest.TestCase):
                 dispatch.assert_not_called()
                 self.panel.mode.setCurrentIndex(2)
                 self.panel.apply_result(result, Event())
+                dispatch.assert_not_called()
+                confirm.assert_called_with("command", "servermsg test", "")
+                self.panel.apply_result(dict(result, argument="players"), Event())
                 dispatch.assert_called_once()
-                confirm.assert_called_once()
+                self.assertEqual(confirm.call_count, 2)
 
     def test_cancel_and_profile_change_discard_provider_results(self):
         for change in (False, True):

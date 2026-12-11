@@ -4,6 +4,7 @@ STYLE = """
 QMainWindow, QWidget#workspace, QDialog, QMenu { background: #0e1524; }
 QWidget { color: #e5edf7; font: 13px "Segoe UI"; }
 QWidget#header, QWidget#consoleHeader, QWidget#editorToolbar { background: #0e1524; }
+QScrollArea#workspaceScroll, QScrollArea#workspaceScroll > QWidget { background: #0e1524; border: 0; }
 QWidget#sidebar { background: #0c1320; border-right: 1px solid #202e42; }
 QWidget#consoleHeader, QWidget#consoleForm, QWidget#editorToolbar { border-bottom: 1px solid #202e42; }
 QWidget#statusBar, QPlainTextEdit#log, QWidget#consoleForm { background: #0b111d; }
@@ -40,6 +41,17 @@ QWidget#assistantPanel {
         stop:0.48 #101a2d, stop:1 #142036);
 }
 QWidget#assistantComposer { background: rgba(24, 36, 55, 189); border: 1px solid #202e42; border-radius: 9px; }
+QWidget#assistantPanel QListWidget {
+    background: #101927; border: 1px solid #25344b; border-radius: 6px; outline: 0;
+}
+QWidget#assistantPanel QListWidget::item { padding: 6px 7px; color: #a4b7cf; }
+QWidget#assistantPanel QListWidget::item:hover { background: #1a2a3d; }
+QWidget#assistantPanel QListWidget::item:selected {
+    background: #233750; color: #e5edf7; border-left: 2px solid #55e5ca;
+}
+QWidget#assistantPanel QPlainTextEdit {
+    background: #0e1726; border: 1px solid #25344b; border-radius: 6px; padding: 4px;
+}
 QPlainTextEdit#assistantTranscript, QPlainTextEdit#assistantInput {
     background: transparent; border: 0; color: #e5edf7; font: 13px "Segoe UI";
 }
@@ -77,6 +89,7 @@ QTabWidget::pane { border: 0; }
 QMenu::item { padding: 6px 24px; }
 QMenu::item:selected { background: #233750; }
 QSplitter::handle { background: #202e42; }
+QSplitter#agentWorkspace::handle:hover { background: #4a7896; }
 QScrollBar:vertical {
     background: #0c1521;
     border: 0;

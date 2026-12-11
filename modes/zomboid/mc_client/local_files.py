@@ -20,6 +20,30 @@ class LocalFiles(ServerFiles):
     def open_files(self, **options):
         return nullcontext(LocalFilesystem(self.root))
 
+    def config_root(self, sftp):
+        return self.root.as_posix()
+
+    def mod_manifests(self):
+        from .assistant_mods import inspect
+
+        root = self.root
+        if root.name.casefold() == "server" and root.parent.name.casefold() == "zomboid":
+            root = root.parent
+        return inspect(LocalFilesystem(root), root.as_posix())
+
+    def log_tail(self):
+        path = self.root / "server-console.txt"
+        if self.root.name.casefold() == "server" and not path.exists():
+            path = self.root.parent / "server-console.txt"
+        try:
+            if not path.is_file() or path.is_symlink():
+                return ""
+            with path.open("rb") as stream:
+                stream.seek(max(0, stream.seek(0, os.SEEK_END) - 48_000))
+                return stream.read(48_000).decode("utf-8", "replace")[-12_000:]
+        except OSError:
+            return ""
+
 
 class LocalFilesystem:
     def __init__(self, root):

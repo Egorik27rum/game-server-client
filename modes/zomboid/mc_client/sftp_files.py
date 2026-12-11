@@ -365,10 +365,35 @@ class ServerFiles:
             raise ValueError("Недопустимый путь к файлу сервера.")
         if not directory and not parts:
             raise ValueError("Выберите файл сервера.")
-        remote = posixpath.join(sftp.normalize("."), "Zomboid", "Server")
+        remote = self.config_root(sftp)
         parents = parts if directory else parts[:-1]
         for part in ["", *parents]:
             remote = posixpath.join(remote, part) if part else remote
             if not stat.S_ISDIR(sftp.lstat(remote).st_mode or 0):
                 raise ValueError("Папка сервера недоступна или является символической ссылкой.")
         return posixpath.join(remote, parts[-1]) if not directory else remote
+
+    def config_root(self, sftp):
+        return posixpath.join(sftp.normalize("."), "Zomboid", "Server")
+
+    def log_tail(self):
+        with self.open_files() as sftp:
+            config = self.remote_path(sftp, "", directory=True)
+            parent = posixpath.dirname(config)
+            if not stat.S_ISDIR(sftp.lstat(parent).st_mode or 0):
+                raise ValueError("Каталог журнала является символической ссылкой.")
+            path = posixpath.join(parent, "server-console.txt")
+            try:
+                attrs = self.regular_file(sftp, path)
+                with sftp.open(path, "rb") as stream:
+                    stream.seek(max(0, (attrs.st_size or 0) - 48_000))
+                    return stream.read(48_000).decode("utf-8", "replace")[-12_000:]
+            except FileNotFoundError:
+                return ""
+
+    def mod_manifests(self):
+        from .assistant_mods import inspect
+
+        with self.open_files() as sftp:
+            config = self.remote_path(sftp, "", directory=True)
+            return inspect(sftp, posixpath.dirname(config))

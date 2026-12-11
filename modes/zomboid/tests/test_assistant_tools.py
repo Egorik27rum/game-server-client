@@ -6,9 +6,10 @@ from threading import Event
 import unittest
 from unittest.mock import MagicMock, patch
 
-from mc_client.assistant import permission
+from mc_client.assistant import file_query, permission
 from mc_client.assistant_skills import installed_skills, load_skill
 from mc_client.assistant_web import PublicConnection, fetch, public_addresses, target
+from mc_client.local_files import LocalFiles
 
 
 class InternetTest(unittest.TestCase):
@@ -76,15 +77,39 @@ class SkillTest(unittest.TestCase):
     def test_local_discovery_and_relevance(self):
         with TemporaryDirectory() as folder:
             home = Path(folder)
-            for root, name in ((".agents", "minecraft"), (".agents", "unrelated"), (".codex", "private")):
+            for root, name in ((".agents", "zomboid"), (".agents", "unrelated"), (".codex", "private")):
                 location = home / root / "skills" / name
                 location.mkdir(parents=True)
-                description = "Minecraft operations" if name == "minecraft" else "Other tasks"
+                description = "Project Zomboid operations" if name == "zomboid" else "Other tasks"
                 (location / "SKILL.md").write_text(
                     f"---\nname: {name}\ndescription: {description}\n---\nInstructions.", encoding="utf-8")
                 (location / "script.py").write_text("raise RuntimeError()", encoding="utf-8")
             skills = installed_skills(home)
             self.assertEqual([(skill.name, skill.suggested) for skill in skills],
-                             [("minecraft", True), ("unrelated", False)])
+                             [("unrelated", False), ("zomboid", True)])
             with self.assertRaises(ValueError):
-                load_skill(home / ".agents/skills/minecraft/script.py", "manual")
+                load_skill(home / ".agents/skills/zomboid/script.py", "manual")
+
+
+class ConfigToolsTest(unittest.TestCase):
+    def test_search_and_inspect_local_configuration(self):
+        with TemporaryDirectory() as folder:
+            ini = Path(folder) / "Knox.ini"
+            ini.write_text("Mods=One;One\nWorkshopItems=123;invalid\n", encoding="utf-8")
+            (Path(folder) / "version.txt").write_text("42.20.1\n", encoding="utf-8")
+            manifest = Path(folder) / "mods" / "Example" / "42" / "mod.info"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text("id=One\nmodversion=2.1\nrequire=\\Missing\nversionMax=42.19\n",
+                                encoding="utf-8")
+            files = LocalFiles(folder)
+            self.assertEqual(file_query(files, "search", "*.INI"), "Knox.ini")
+            report = file_query(files, "mods", "")
+            self.assertIn("One; One", report)
+            self.assertIn("повторяющиеся", report)
+            self.assertIn("Steam", report)
+            self.assertIn("2.1", report)
+            self.assertIn("не включены: Missing", report)
+            self.assertIn("версия игры вне заявленного диапазона", report)
+            snapshot, _ = files.read("Knox.ini")
+            files.save("Knox.ini", snapshot, b"Mods=Two\n")
+            self.assertEqual(ini.read_bytes(), b"Mods=Two\n")

@@ -1,21 +1,33 @@
-# Project Zomboid Server Client
+# RealmDesk · Project Zomboid
 
-Клиент PySide6 для управления выделенным сервером Project Zomboid Build 42 по OpenSSH. SSH и игровой адрес настраиваются отдельно. SFTP открывает каталог `~/Zomboid/Server` пользователя Termux, включая `<имя>.ini` и `<имя>_SandboxVars.lua`.
+Режим RealmDesk для управления сервером Project Zomboid Build 42 по OpenSSH и работы с локальными файлами. SFTP открывает каталог `~/Zomboid/Server` пользователя сервера. Для локальных файлов укажите каталог с `<имя>.ini` и `<имя>_SandboxVars.lua`.
 
 ## Запуск клиента
 
-В Windows скачайте `ProjectZomboidServerClient-Setup-x64.exe` из [последнего стабильного выпуска](https://github.com/Egorik27rum/pz-server-client/releases/latest). Setup включает Qt, Python и OpenSSH. Откройте клиент либо мастер настройки через меню «Пуск». Профиль хранится в `%LOCALAPPDATA%\ProjectZomboidServerClient\server.json`.
+Скачайте единый пакет RealmDesk из [последнего стабильного выпуска](https://github.com/Egorik27rum/game-server-client/releases/latest) и выберите Project Zomboid. Профиль Windows хранится в `%LOCALAPPDATA%\ProjectZomboidServerClient\server.json`.
 
-Для запуска из исходников:
+Запуск из корня репозитория
 
 ```powershell
-python -m pip install -r requirements-qt.txt
-python client_qt.py --demo
-python client_qt.py --demo-conflict
-python client_qt.py --setup
+python -m pip install -r modes/zomboid/requirements-qt.txt
+python game_server_client.py --game zomboid --demo
+python game_server_client.py --game zomboid --demo-conflict
+python game_server_client.py --game zomboid --setup
 ```
 
-Можно передать SSH-алиас напрямую командой `python client_qt.py pz-termux`. При таком запуске скрипт ищется в `~/pz-server/serverctl.sh`. Мастер позволяет указать другой абсолютный путь и сохраняет профиль отдельно.
+Можно передать SSH-алиас напрямую командой `python game_server_client.py --game zomboid pz-termux`. При таком запуске скрипт ищется в `~/pz-server/serverctl.sh`. Мастер позволяет указать другой абсолютный путь.
+
+## Ассистент
+
+Панель ассистента открыта рядом с консолью и редактором. В истории задач сохраняется контекст выбранного профиля. Прикрепляйте выделение из консоли или редактора кнопкой «+ В чат». Введите `/logs` для журнала, `/status` для состояния или `/diff` для просмотра предложенной правки. Применение правок INI и SandboxVars требует подтверждения и создаёт копию `.bak`.
+
+`/mods` показывает ID из INI и сверяет установленные в `Zomboid/mods` моды с полями `require`, `incompatible`, `modversion` и границами поддерживаемых версий игры. Отчёт проверяет диапазон, когда сборка указана в `version.txt`. [Формат Project Zomboid mod.info](https://pz-wiki-modding.github.io/PZ-API-Docs/scripts/root_files/modinfo.html)
+
+![Ассистент Project Zomboid с задачами и правкой конфигурации](docs/screenshots/assistant.png)
+
+![Настройки подключения провайдера и модели](docs/screenshots/assistant-model.png)
+
+![Встроенные навыки для Project Zomboid](docs/screenshots/assistant-skills.png)
 
 ## Подготовка Termux ARM64
 
@@ -45,7 +57,8 @@ Host pz-termux
 
 ```powershell
 $env:QT_QPA_PLATFORM = 'offscreen'
-python -m unittest discover -s tests
+$env:PYTHONPATH = "$PWD;$PWD/modes/zomboid"
+python -m unittest discover -s modes/zomboid/tests
 ```
 
-Тесты жизненного цикла `serverctl.sh` выполняются на POSIX с Bash и `flock`. Обновления клиента настроены на стабильные релизы отдельного репозитория `Egorik27rum/pz-server-client`.
+Тесты жизненного цикла `serverctl.sh` выполняются на POSIX с Bash и `flock`. Обновления приходят из стабильных выпусков RealmDesk.

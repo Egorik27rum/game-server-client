@@ -18,7 +18,7 @@ mkdir -p AppDir/usr flatpak-app/files/bin flatpak-app/export/share/applications 
 cat > "$app_id.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Game Server Client
+Name=RealmDesk
 Exec=GameServerClient
 Icon=$app_id
 Categories=Game;

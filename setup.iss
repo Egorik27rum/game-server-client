@@ -1,7 +1,11 @@
+#ifndef AppVersion
+#define AppVersion "0.3.0"
+#endif
+
 [Setup]
 AppId=Egorik27rum.GameServerClient
-AppName=Game Server Client
-AppVersion=0.2.2
+AppName=RealmDesk
+AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\Game Server Client
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -22,9 +26,13 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Files]
 Source: "dist\GameServerClient\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+Type: files; Name: "{autoprograms}\Game Server Client.lnk"
+Type: files; Name: "{autoprograms}\Game Server Client Setup.lnk"
+
 [Icons]
-Name: "{autoprograms}\Game Server Client"; Filename: "{app}\GameServerClient.exe"
-Name: "{autoprograms}\Game Server Client Setup"; Filename: "{app}\GameServerClient.exe"; Parameters: "--setup"
+Name: "{autoprograms}\RealmDesk"; Filename: "{app}\GameServerClient.exe"
+Name: "{autoprograms}\RealmDesk Setup"; Filename: "{app}\GameServerClient.exe"; Parameters: "--setup"
 
 [Run]
-Filename: "{app}\GameServerClient.exe"; Description: "{cm:LaunchProgram,Game Server Client}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\GameServerClient.exe"; Description: "{cm:LaunchProgram,RealmDesk}"; Flags: nowait postinstall skipifsilent

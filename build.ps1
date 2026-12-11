@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$InnoCompiler,
     [Parameter(Mandatory)][string]$OpenSshDirectory,
     [string]$Python = 'python',
-    [string]$OutputDirectory = 'dist'
+    [string]$OutputDirectory = 'dist',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.3.0'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
@@ -13,7 +14,7 @@ try {
     foreach ($file in 'ssh.exe','ssh-keygen.exe','ssh-sk-helper.exe','ssh-pkcs11-helper.exe','libcrypto.dll','LICENSE.txt','NOTICE.txt') {
         Copy-Item (Join-Path $OpenSshDirectory $file) $target.FullName
     }
-    & $InnoCompiler "/O$OutputDirectory" setup.iss
+    & $InnoCompiler "/O$OutputDirectory" "/DAppVersion=$Version" setup.iss
     if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
 } finally {
     Pop-Location

@@ -58,7 +58,7 @@ QComboBox QAbstractItemView {
     selection-background-color: #294361;
 }
 """)
-        self.setWindowTitle("Настройка Minecraft Server Client")
+        self.setWindowTitle("RealmDesk · Minecraft — подключение")
         self.resize(650, 400)
         self.profile = None
         self.executor = ThreadPoolExecutor(max_workers=1)

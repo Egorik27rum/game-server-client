@@ -8,8 +8,7 @@ import stat
 
 SKILL_LIMIT = 24 * 1024
 MAX_IMPORTS = 12
-RELEVANT = re.compile(r"\b(?:minecraft|neoforge|paper(?:mc)?|spigot(?:mc)?)\b|майнкрафт",
-                      re.IGNORECASE)
+RELEVANT = re.compile(r"\bzomboid\b|\bnosteam\b|зомбоид", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -18,6 +17,18 @@ class Skill:
     name: str
     text: str
     suggested: bool = False
+
+
+BUILTINS = (
+    Skill("builtin:zomboid-logs", "Диагностика Project Zomboid",
+          "Сопоставь первую ошибку в журнале Project Zomboid со стеком, этапом запуска и версией Build. "
+          "Отдели ошибки модов и Workshop от проблем Steam/NoSteam, Java и сети. "
+          "Приведи подтверждающие строки журнала и укажи, какие сведения ещё нужны.", True),
+    Skill("builtin:zomboid-config", "Настройки и моды Project Zomboid",
+          "Проверь INI и SandboxVars для одного сервера Project Zomboid. "
+          "Сверь Mods и WorkshopItems с идентификаторами и требованиями авторов для той же сборки. "
+          "Сформируй минимальную правку после чтения файла и укажи, требуется ли перезапуск.", True),
+)
 
 
 def from_text(identifier, text):

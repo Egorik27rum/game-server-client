@@ -1,4 +1,4 @@
-"""Manage the instructions Minecraft Server Client sends with assistant prompts."""
+"""Manage the instructions RealmDesk sends with Minecraft assistant prompts."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QVBoxLayout,
 )
 
-from .assistant_skills import MAX_IMPORTS, SKILL_LIMIT, from_text, installed_skills, load_skill
+from .assistant_skills import BUILTINS, MAX_IMPORTS, SKILL_LIMIT, from_text, installed_skills, load_skill
 
 
 class SkillSelection:
@@ -37,7 +37,7 @@ class SkillSelection:
         installed, imported, enabled = self.load()
         active = []
         size = 0
-        for skill in imported + installed:
+        for skill in [*BUILTINS, *imported, *installed]:
             if enabled.get(skill.identifier, skill.suggested):
                 length = len(skill.text.encode("utf-8"))
                 if size + length <= 48 * 1024:
@@ -66,6 +66,8 @@ class SkillSelection:
                 skill.identifier, skill.suggested) else Qt.CheckState.Unchecked)
             listing.addItem(item)
 
+        for skill in BUILTINS:
+            add_row(skill, "Встроен")
         for skill in installed:
             add_row(skill, "Codex")
         for skill in imported:
@@ -95,7 +97,7 @@ class SkillSelection:
                 return
             item = listing.item(row)
             identifier = item.data(Qt.ItemDataRole.UserRole)
-            if identifier.startswith("installed:"):
+            if identifier.startswith(("builtin:", "installed:")):
                 item.setCheckState(Qt.CheckState.Unchecked)
                 return
             imported[:] = [skill for skill in imported if skill.identifier != identifier]

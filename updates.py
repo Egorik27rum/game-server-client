@@ -1,4 +1,4 @@
-"""Check stable Game Server Client releases and verify update downloads."""
+"""Check stable RealmDesk releases and verify update downloads."""
 
 import hashlib
 import json
@@ -20,7 +20,7 @@ API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 def version_tuple(text):
     match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text)
     if not match:
-        raise ValueError(f"РќРµРґРѕРїСѓСЃС‚РёРјР°СЏ РІРµСЂСЃРёСЏ: {text}")
+        raise ValueError(f"Недопустимая версия: {text}")
     return tuple(map(int, match.groups()))
 
 
@@ -53,7 +53,7 @@ def latest_release(current, asset_name=ASSET):
             digest = asset.get("digest") or ""
             if re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and 0 < asset["size"] <= 256 * 1024 ** 2:
                 return tag, url, digest[7:], asset["size"]
-    raise ValueError("Р’ РІС‹РїСѓСЃРєРµ РЅРµС‚ РѕС„РёС†РёР°Р»СЊРЅРѕРіРѕ Setup СЃ РєРѕРЅС‚СЂРѕР»СЊРЅРѕР№ СЃСѓРјРјРѕР№.")
+    raise ValueError("В выпуске нет официального Setup с контрольной суммой.")
 
 
 def clear_downloads():
@@ -110,11 +110,11 @@ def download_setup(url, expected, size, *, directory=None, suffix=".exe"):
             while chunk := source.read(128 * 1024):
                 remaining -= len(chunk)
                 if remaining < 0:
-                    raise ValueError("РќРµРІРµСЂРЅС‹Р№ СЂР°Р·РјРµСЂ СѓСЃС‚Р°РЅРѕРІС‰РёРєР°.")
+                    raise ValueError("Неверный размер установщика.")
                 digest.update(chunk)
                 target.write(chunk)
         if remaining or digest.hexdigest() != expected:
-            raise ValueError("РљРѕРЅС‚СЂРѕР»СЊРЅР°СЏ СЃСѓРјРјР° СѓСЃС‚Р°РЅРѕРІС‰РёРєР° РЅРµ СЃРѕРІРїР°Р»Р°.")
+            raise ValueError("Контрольная сумма установщика не совпала.")
         return path
     except BaseException:
         if path is not None:

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from .profile import Profile, save_profile
+from .local_files import LocalFiles
 from .sftp_files import ServerFiles
 from .ssh import SshSession
 from .qt_style import STYLE
@@ -57,20 +58,23 @@ QComboBox QAbstractItemView {
     selection-background-color: #3e3a69;
 }
 """)
-        self.setWindowTitle("Настройка Project Zomboid Server Client")
+        self.setWindowTitle("Настройка RealmDesk · Project Zomboid")
         self.resize(650, 400)
         self.profile = None
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.form = QFormLayout(self)
         self.mode = QComboBox()
-        self.mode.addItems(["Termux ARM64", "Удалённый · Linux"])
+        self.mode.addItems(["Termux ARM64", "Удалённый · Linux", "Локальные файлы"])
         self.form.addRow("Сценарий", self.mode)
         self.help = QLabel(wordWrap=True)
         self.help.setOpenExternalLinks(True)
         self.form.addRow(self.help)
         self.directory = QLineEdit()
         self.form.addRow("Каталог сервера", self.directory)
+        self.folder_browse = QPushButton("Выбрать каталог")
+        self.folder_browse.clicked.connect(self.choose_folder)
+        self.form.addRow(self.folder_browse)
         self.host = QLineEdit()
         self.form.addRow("SSH · алиас или пользователь@хост", self.host)
         self.port = QSpinBox(minimum=0, maximum=65535, value=0, specialValueText="Из OpenSSH")
@@ -90,7 +94,9 @@ QComboBox QAbstractItemView {
         self.timer.timeout.connect(self.poll)
         self.mode.currentIndexChanged.connect(self.update_mode)
         self.update_mode()
-        if profile and profile.mode == "remote":
+        if profile:
+            if profile.mode == "local":
+                self.mode.setCurrentIndex(2)
             self.directory.setText(profile.directory)
             self.host.setText(profile.host)
             self.port.setValue(profile.port or 0)
@@ -98,6 +104,16 @@ QComboBox QAbstractItemView {
             self.identity.setText(profile.identity)
 
     def update_mode(self):
+        local = self.mode.currentIndex() == 2
+        for field in (self.host, self.port, self.identity, self.key_browse, self.game):
+            self.form.setRowVisible(field, not local)
+        self.form.setRowVisible(self.folder_browse, local)
+        if local:
+            self.directory.setPlaceholderText(str(Path.home() / "Zomboid" / "Server"))
+            self.help.setText("Выберите каталог с INI и SandboxVars. "
+                              "Управление процессом и отправка команд доступны в SSH-профиле.")
+            self.submit.setText("Подключить локальные файлы")
+            return
         self.host.setPlaceholderText("pz-termux" if self.mode.currentIndex() == 0 else "admin@server.example.org")
         self.directory.setPlaceholderText("/абсолютный/путь/к/pz-server")
         self.help.setText(
@@ -107,6 +123,11 @@ QComboBox QAbstractItemView {
         )
         self.submit.setText("Проверить SSH/SFTP и сохранить")
 
+    def choose_folder(self):
+        path = QFileDialog.getExistingDirectory(self, "Каталог файлов конфигурации", self.directory.text())
+        if path:
+            self.directory.setText(path)
+
     def choose_key(self):
         path, _ = QFileDialog.getOpenFileName(self, "Приватный ключ SSH", str(Path.home() / ".ssh"))
         if path:
@@ -114,6 +135,10 @@ QComboBox QAbstractItemView {
 
     def apply(self):
         try:
+            if self.mode.currentIndex() == 2:
+                profile = Profile("local", self.directory.text().strip(), "")
+                self.work(lambda: LocalFiles(profile.directory).list(""), lambda _: self.finish(profile))
+                return
             profile = Profile("remote", self.directory.text().strip(), self.game.text().strip(),
                               self.host.text().strip(), self.port.value() or None,
                               self.identity.text().strip())

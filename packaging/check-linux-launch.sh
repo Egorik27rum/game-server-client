@@ -14,7 +14,7 @@ check_mode() (
             tail -80 "$log" >&2
             exit 1
         fi
-        if xdotool search --onlyvisible --name "^$title$" >/dev/null 2>&1; then
+        if xdotool search --onlyvisible --name "^${title}( - RealmDesk)?$" >/dev/null 2>&1; then
             echo "Launched: $* ($title)"
             return
         fi
@@ -33,8 +33,8 @@ fi
 
 flatpak_cmd=(flatpak run --user io.github.Egorik27rum.GameServerClient)
 for game in minecraft zomboid; do
-    title='Minecraft Server Client'
-    if [[ $game == zomboid ]]; then title='Project Zomboid Server Client'; fi
+    title='RealmDesk · Minecraft'
+    if [[ $game == zomboid ]]; then title='RealmDesk · Project Zomboid'; fi
     xvfb-run -a bash "$0" --check-mode "$title" dist/linux/GameServerClient-x86_64.AppImage --game "$game" --demo
     xvfb-run -a bash "$0" --check-mode "$title" "${flatpak_cmd[@]}" --game "$game" --demo
 done

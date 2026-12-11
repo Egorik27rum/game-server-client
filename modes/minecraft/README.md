@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="docs/screenshots/workspace.png" alt="Minecraft Server Client в деморежиме: дерево файлов слева, журнал и команды сверху, редактор server.properties внизу" width="100%">
+  <img src="docs/screenshots/workspace.png" alt="RealmDesk · Minecraft: слева дерево файлов, консоль и редактор, справа ассистент" width="100%">
 </p>
 
-<h1 align="center">Minecraft Server Client</h1>
+<h1 align="center">RealmDesk · Minecraft</h1>
 
 <p align="center">Консоль Minecraft, файлы сервера и ассистент в одном окне.<br>Запустите NeoForge на своём компьютере или подключитесь к готовому серверу по SSH.</p>
 
 <p align="center">
-  <a href="https://github.com/Egorik27rum/mc-server-client/releases/latest"><strong>Скачать</strong></a> ·
+  <a href="https://github.com/Egorik27rum/game-server-client/releases/latest"><strong>Скачать</strong></a> ·
   <a href="#первый-запуск">Первый запуск</a> ·
   <a href="#ассистент">Ассистент</a> ·
   <a href="#обновление">Обновление</a>
@@ -15,21 +15,20 @@
 
 ## Скачать
 
-Откройте [последний стабильный выпуск](https://github.com/Egorik27rum/mc-server-client/releases/latest) и выберите файл из раздела **Assets**.
+Откройте последний стабильный выпуск RealmDesk, скачайте пакет для своей платформы и выберите **Minecraft** в меню игр. Оба режима входят в один пакет. [Выпуски](https://github.com/Egorik27rum/game-server-client/releases/latest)
 
 | Система | Файл | Как запустить |
 | --- | --- | --- |
-| Windows 10/11 x64 | `MinecraftServerClient-Setup-x64.exe` | Запустите Setup и откройте клиент из меню «Пуск». Установка для текущего пользователя включает Qt, Python и OpenSSH. Ярлык «Minecraft Server Client (Demo)» открывает образец файлов и журнала без сервера. |
-| Linux x86-64 · AppImage | `MinecraftServerClient-x86_64.AppImage` | Выполните `chmod +x MinecraftServerClient-x86_64.AppImage`, затем запустите `./MinecraftServerClient-x86_64.AppImage`. Без FUSE добавьте `--appimage-extract-and-run`. |
-| Linux x86-64 · Flatpak | `MinecraftServerClient-x86_64.flatpak` | Подключите Flathub для среды Freedesktop 25.08 и выполните `flatpak install --user ./MinecraftServerClient-x86_64.flatpak`. Откройте клиент из меню приложений. |
-| Linux x86-64 · архив | `MinecraftServerClient-Linux-x86_64.tar.gz` | Распакуйте архив и выполните `bash install.sh` из распакованного каталога. Ярлык появится в меню приложений текущего пользователя. |
+| Windows 10/11 x64 | `GameServerClient-Setup-x64.exe` | Запустите Setup и откройте RealmDesk из меню «Пуск». Установка для текущего пользователя включает Qt, Python и OpenSSH. |
+| Linux x86-64 · AppImage | `GameServerClient-x86_64.AppImage` | Выполните `chmod +x GameServerClient-x86_64.AppImage`, затем запустите `./GameServerClient-x86_64.AppImage`. Без FUSE добавьте `--appimage-extract-and-run`. |
+| Linux x86-64 · Flatpak | `GameServerClient-x86_64.flatpak` | Подключите Flathub для среды Freedesktop 25.08 и выполните `flatpak install --user ./GameServerClient-x86_64.flatpak`. Откройте RealmDesk из меню приложений. |
 
 <details>
 <summary>Зависимости и запуск на Linux</summary>
 
 Для SSH установите системный OpenSSH (на Debian и Ubuntu пакет `openssh-client`), для локального NeoForge — Java 21. Flatpak использует Java и OpenSSH хоста через `flatpak-spawn --host` и имеет доступ к файловой системе хоста, включая каталог сервера и настройки SSH. В SteamOS откройте режим рабочего стола.
 
-Для архива и AppImage нужна графическая сессия X11 или Wayland с XWayland. Если Qt сообщает о недостающих библиотеках xcb, на Debian/Ubuntu проверьте наличие следующих пакетов.
+Для AppImage нужна графическая сессия X11 или Wayland с XWayland. Если Qt сообщает о недостающих библиотеках xcb, на Debian/Ubuntu проверьте наличие следующих пакетов.
 
 ```text
 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4
@@ -48,7 +47,7 @@ libfontconfig1 libdbus-1-3
 
 ## Первый запуск
 
-Мастер открывается при первом запуске без сохранённого подключения. Чтобы открыть его повторно, используйте **Minecraft Server Client Setup** в Windows, **Configure server** в меню приложений для установки из Linux-архива, `./MinecraftServerClient-x86_64.AppImage --setup` для AppImage, `flatpak run io.github.Egorik27rum.MinecraftServerClient --setup` для Flatpak или `python client_qt.py --setup` из исходников.
+Откройте мастер кнопкой **Подключить** или запустите RealmDesk с аргументами `--game minecraft --setup`. Для Flatpak используйте `flatpak run io.github.Egorik27rum.GameServerClient --game minecraft --setup`. Для запуска из корня репозитория используйте `python game_server_client.py --game minecraft --setup`.
 
 ### Локальный NeoForge
 
@@ -73,21 +72,25 @@ libfontconfig1 libdbus-1-3
 
 ## Ассистент
 
-Сверните консоль и закройте вкладки редактора. Выберите **Codex** или **Claude Code**, затем откройте **Настройки** и укажите модель. Для Codex доступны установленный CLI с авторизацией через `codex login` и OpenAI API с ключом, который хранится в памяти до выхода. В Windows клиент также ищет Codex в установленном приложении. Claude Code использует отдельный авторизованный CLI. Пустое поле модели CLI оставляет выбор провайдеру. Для API модель по умолчанию — `gpt-5-mini`. [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) · [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Claude Code](https://code.claude.com/docs/en/cli-reference)
+Ассистент виден рядом с консолью и редактором. В узком окне области располагаются друг под другом. Запускайте отдельные задачи, например для диагностики падения или изменения настроек. Список задач и история сохраняются в профиле. Кнопки **В ассистент** в консоли и **↗** в редакторе прикрепляют выделение или фрагмент текущего содержимого к следующему запросу.
 
-В **Навыках** можно включить локальные инструкции из `~/.agents/skills` или добавить свой `SKILL.md`. Подходящие навыки Minecraft включаются автоматически, если выбор для них ещё не сохранён. Провайдер получает текст выбранных инструкций, до 24 КиБ на файл и до 48 КиБ суммарно.
+Выберите Codex CLI, OpenAI API или Claude Code, модель и уровень рассуждений. Для CLI используются существующие авторизованные подключения. Ключ OpenAI API можно указать в настройках. [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) · [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Claude Code](https://code.claude.com/docs/en/cli-reference)
+
+В **Навыках** доступны встроенные инструкции по диагностике и конфигурации Minecraft. Можно включить локальные инструкции из `~/.agents/skills` или добавить свой `SKILL.md`. Подходящие навыки включаются автоматически, если выбор для них ещё не сохранён. Провайдер получает текст выбранных инструкций, до 24 КиБ на файл и до 48 КиБ суммарно.
 
 Попросите найти документацию прямо в сообщении. Ассистент ищет публичные источники через Bing и читает HTTPS-страницы. Для публичных репозиториев GitHub он может прочитать README, дерево файлов и исходник по ссылке на файл. Для скачивания укажите точный HTTPS-адрес. Клиент предложит сохранить файл размером до 8 МиБ.
 
-Раскройте строку состояния над полем ввода, затем нужную операцию. По умолчанию клиент запрашивает подтверждение перед изменениями. Доступны режимы **Только чтение** и **Полный доступ** в пределах поддерживаемых операций выбранного подключения. Для замены конфигурации сначала запросите её чтение. Результаты операций могут передаваться провайдеру в следующем сообщении.
+Используйте `/status`, `/logs`, `/mods`, `/diff` и `/backup` для быстрых действий. Ассистент ищет совпадения в известных конфигурациях, читает свежие журналы и отчёты о падениях, показывает установленные JAR-файлы и доступные сведения об их версиях и зависимостях. Раскройте карточку операции, чтобы увидеть результат.
 
-![Ассистент Codex с примером веб-поиска и раскрытой сводкой чтения документации NeoForge](docs/screenshots/assistant.png)
+Политики доступа: **Только чтение**, **С подтверждением** и **Авто для безопасных**. Правки показываются в виде diff. **Применить** сохраняет резервную копию `.bak`, **Откатить** возвращает предыдущую версию. Опасные команды требуют подтверждения. Результаты операций могут передаваться провайдеру в рамках задачи.
+
+![Ассистент с задачами, результатом чтения и предложением правки server.properties](docs/screenshots/assistant.png)
 
 | Подключение и модель Codex | Навыки |
 | --- | --- |
-| ![Настройки Codex с выбором способа подключения и полем модели](docs/screenshots/assistant-model.png) | ![Диалог навыков с подключённым демонстрационным SKILL.md](docs/screenshots/assistant-skills.png) |
+| ![Настройки Codex в деморежиме RealmDesk](docs/screenshots/assistant-model.png) | ![Диалог навыков в деморежиме RealmDesk](docs/screenshots/assistant-skills.png) |
 
-Скриншоты сняты в Qt-клиенте на демоданных. Диалог поиска показывает пример запроса и результата.
+Скриншоты сняты в Qt-клиенте на демоданных.
 
 ## Обновление
 
@@ -96,7 +99,6 @@ libfontconfig1 libdbus-1-3
 | Windows Setup | Нажмите кнопку проверки обновлений в основном окне. Клиент проверит SHA-256 и запустит новый Setup. Можно также вручную запустить Setup из стабильного выпуска. |
 | AppImage | Кнопка обновления проверит SHA-256 и заменит текущий файл. Он должен быть доступен для записи. Затем перезапустите клиент. |
 | Flatpak | Кнопка проверит SHA-256 и обновит пользовательскую установку. Для системной установки используйте тот же способ установки, которым она была создана. |
-| Linux-архив | Закройте клиент, распакуйте новый архив и снова выполните `bash install.sh`. |
 
 При обновлении сохраняются профиль (`server.json`), прежний алиас (`host.txt`) и быстрые команды. Если выпуск переиздан под тем же номером, скачайте пакет вручную. Встроенная проверка предлагает более новую версию.
 
@@ -196,14 +198,13 @@ Host mc-termux-usb
 
 ## Сборка и доработка
 
-Для Qt используйте Python 3.10+ и OpenSSH для удалённых подключений. В Windows можно собрать portable EXE и открыть демонстрационный режим.
+Для исходников Qt используйте Python 3.12+ и OpenSSH для удалённых подключений. Из корня репозитория запустите деморежим:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build-qt.ps1
-.\dist\MinecraftServerClientQt.exe --demo
+python game_server_client.py --game minecraft --demo
 ```
 
-Для запуска из исходников после сборки выполните `.\.venv-qt\Scripts\python.exe client_qt.py --demo`. Режим `--demo-conflict` показывает предупреждение о конфликте на локальных данных. Передайте алиас, например `mc-termux-usb`, вместо флага для подключения через конфигурацию OpenSSH.
+Режим `--demo-conflict` показывает предупреждение о конфликте на локальных данных. Передайте алиас, например `mc-termux-usb`, вместо флага для подключения через конфигурацию OpenSSH. Инструкции для единого пакета находятся в [справке RealmDesk](../../README.md).
 
 <details>
 <summary>Клиент Tkinter, проверки и карта исходников</summary>

@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from queue import Empty, SimpleQueue
 import re
 from threading import Event
 
@@ -11,7 +12,10 @@ from PySide6.QtWidgets import (
     QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from .assistant import READ, WRITE, ask, permission, valid_model_id, validate
+from agent_workspace import AgentWorkspaceMixin
+
+from .assistant import CONFIGS, READ, WRITE, ask, file_query, permission, valid_model_id, validate
+from .sftp_files import TextFile
 from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_web, target
 from .qt_assistant_activity import AssistantActivity
 from .qt_assistant_skills import SkillSelection
@@ -29,7 +33,15 @@ class AssistantInput(QPlainTextEdit):
             super().keyPressEvent(event)
 
 
-class Assistant(QWidget):
+class Assistant(AgentWorkspaceMixin, QWidget):
+    configs = CONFIGS
+    text_file = TextFile
+    new_flag = staticmethod(Event)
+
+    @staticmethod
+    def validate_config(filename):
+        validate("read", filename, "")
+
     def __init__(self, window):
         super().__init__(window)
         self.setObjectName("assistantPanel")
@@ -44,6 +56,7 @@ class Assistant(QWidget):
         self.snapshots = {}
         self.scope = None
         self.job = None
+        self.progress = SimpleQueue()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="assistant")
         self.timer = QTimer(self, interval=80)
         self.timer.timeout.connect(self.poll)
@@ -53,29 +66,35 @@ class Assistant(QWidget):
         layout.setContentsMargins(16, 8, 16, 12)
         top = QHBoxLayout()
         self.provider = QComboBox()
-        self.provider.addItem("Codex", "codex")
+        self.provider.addItem("Codex CLI", "codex")
         self.provider.addItem("Claude Code", "claude")
+        self.provider.addItem("OpenAI API", "api")
         previous = self.settings.value("provider", "codex")
         if previous in {"api", "app"}:
             self.settings.setValue("codexConnection", "api" if previous == "api" else "cli")
             self.settings.setValue("provider", "codex")
-        self.provider.setCurrentIndex(1 if previous == "claude" else 0)
+        self.provider.setCurrentIndex(1 if previous == "claude" else
+                                      2 if self.settings.value("codexConnection") == "api" else 0)
         self.provider.currentIndexChanged.connect(self.provider_changed)
         top.addWidget(self.provider)
-        self.mode = QComboBox()
-        for name, value in (("С подтверждением", "confirm"), ("Только чтение", "read-only"),
-                            ("Полный доступ", "full")):
-            self.mode.addItem(name, value)
-        top.addWidget(self.mode)
-        top.addStretch()
-        skills = QPushButton("Навыки")
-        skills.clicked.connect(lambda: self.skills.edit(self))
-        top.addWidget(skills)
         settings = QPushButton("Настройки")
         settings.clicked.connect(self.configure)
         top.addWidget(settings)
         layout.addWidget(QLabel("Ассистент"))
         layout.addLayout(top)
+        controls = QHBoxLayout()
+        self.mode = QComboBox()
+        for name, value in (("С подтверждением", "confirm"), ("Только чтение", "read-only"),
+                            ("Авто для безопасных", "full")):
+            self.mode.addItem(name, value)
+        controls.addWidget(self.mode)
+        controls.addStretch()
+        skills = QPushButton("Навыки")
+        skills.clicked.connect(lambda: self.skills.edit(self))
+        controls.addWidget(skills)
+        layout.addLayout(controls)
+        layout = self.setup_workspace(layout)
+        self.update_model_label()
         self.transcript = QPlainTextEdit(readOnly=True)
         self.transcript.setObjectName("assistantTranscript")
         self.transcript.setMaximumBlockCount(1200)
@@ -83,6 +102,7 @@ class Assistant(QWidget):
         self.activity = AssistantActivity()
         self.operation = None
         layout.addWidget(self.activity)
+        self.setup_review(layout)
         composer = QWidget()
         composer.setObjectName("assistantComposer")
         group = QVBoxLayout(composer)
@@ -104,6 +124,7 @@ class Assistant(QWidget):
         self.cancel.clicked.connect(self.cancel_request)
         self.cancel.setEnabled(False)
         bottom.addWidget(self.cancel)
+        self.setup_context(group, bottom)
         group.addLayout(bottom)
         layout.addWidget(composer)
 
@@ -178,8 +199,17 @@ class Assistant(QWidget):
         paint_background_dots(self, event.rect())
 
     def provider_changed(self):
-        self.settings.setValue("provider", self.provider.currentData())
-        self.reset()
+        provider = self.provider.currentData()
+        self.settings.setValue("provider", provider if provider != "api" else "codex")
+        if provider != "claude":
+            self.settings.setValue("codexConnection", "api" if provider == "api" else "cli")
+        self.cancel_request()
+        self.update_model_label()
+
+    def update_model_label(self):
+        value = self.model_selection(self.provider.currentData())
+        self.model.setText(value[:23] + "…" if len(value) > 24 else value or "Модель по умолчанию")
+        self.model.setToolTip(value)
 
     def model_selection(self, provider):
         key, default = {"codex": ("codexModel", ""), "api": ("model", "gpt-5-mini"),
@@ -224,6 +254,7 @@ class Assistant(QWidget):
             if selected != self.model_selection("claude"):
                 self.reset()
                 self.settings.setValue("claudeModel", selected)
+                self.update_model_label()
 
     def configure(self):
         if self.provider.currentData() == "claude":
@@ -287,6 +318,8 @@ class Assistant(QWidget):
             self.settings.setValue("codexExecutable", path)
             self.settings.setValue("model", new_model)
             self.settings.setValue("codexModel", new_cli_model)
+        self.provider.setCurrentIndex(2 if self.settings.value("codexConnection") == "api" else 0)
+        self.update_model_label()
 
     def current_scope(self):
         window = self.window
@@ -304,6 +337,9 @@ class Assistant(QWidget):
         self.activity.clear()
         self.operation = None
         self.download_path = None
+        self.change = None
+        self.review.hide()
+        self.clear_context()
 
     def post(self, role, content, *, preview=None):
         if self.key:
@@ -311,7 +347,11 @@ class Assistant(QWidget):
         self.history.append({"role": role, "content": content})
         self.history = self.history[-12:]
         title = {"user": "Вы", "assistant": "Ассистент", "tool": "Клиент"}[role]
-        self.transcript.appendPlainText(f"{title} · {content if preview is None else preview}")
+        visible = content if preview is None else preview
+        if self.key:
+            visible = visible.replace(self.key, "[скрыто]")
+        self.transcript.appendPlainText(f"{title} · {visible}")
+        self.record_message(role, visible)
 
     def submit(self):
         message = self.message.toPlainText().strip()
@@ -320,31 +360,59 @@ class Assistant(QWidget):
         if self.scope != self.current_scope():
             self.reset()
             self.scope = self.current_scope()
+        self.sync_threads()
+        if self.thread is None:
+            self.new_thread()
         self.web_requests.clear()
+        self.steps = 0
         self.post("user", message)
         self.message.clear()
-        self.ask_provider(Event())
+        flag = Event()
+        if self.slash(message, flag):
+            return
+        if self.window.demo:
+            self.post("tool", "Демонстрационный профиль. Используйте команды и пример diff.")
+            return
+        if self.context:
+            label, body = self.context
+            if self.key:
+                body = body.replace(self.key, "[скрыто]")
+            self.history.append({"role": "tool", "content": f"Прикреплённый контекст {label}:\n{body}"})
+            self.clear_context()
+        self.ask_provider(flag)
 
     def ask_provider(self, flag):
         if flag.is_set() or self.scope != self.current_scope() or not self.isVisible():
             return
+        if self.steps >= 8:
+            self.post("tool", "Достигнут предел операций для одного запроса.")
+            return
+        self.steps += 1
         provider = self.provider.currentData()
-        if provider == "codex" and self.settings.value("codexConnection", "cli") == "api":
-            provider = "api"
         skills = self.skills.instructions()
         self.start_operation("Запрос к провайдеру", "request")
         history = self.history.copy()
         if len(self.web_requests) >= 5:
             history.append({"role": "tool", "content": "Web budget exhausted. Answer from available sources."})
+        progress = SimpleQueue()
+        self.progress = progress
+
+        def update(stage):
+            if getattr(update, "stage", None) != stage:
+                update.stage = stage
+                progress.put(stage)
+
         future = self.executor.submit(ask, provider, self.key,
                                       self.model_selection(provider),
                                       history, flag,
-                                      codex_path=self.settings.value("codexExecutable", ""), skills=skills)
+                                      codex_path=self.settings.value("codexExecutable", ""), skills=skills,
+                                      effort=self.reasoning.currentData(), progress=update)
         self.set_job(future, flag, "provider")
 
     def set_job(self, future, flag, kind):
         self.job = (future, flag, kind)
         self.send.setEnabled(False)
+        self.update_review()
         self.cancel.setEnabled(kind in {"provider", "web", "search", "download"})
 
     def cancel_request(self):
@@ -360,12 +428,21 @@ class Assistant(QWidget):
         if self.scope != self.current_scope():
             self.reset()
             self.scope = self.current_scope()
+            self.sync_threads()
+            self.replay_thread()
             self.message.clear()
+        if self.job and self.job[2] == "provider" and not self.job[1].is_set():
+            try:
+                while True:
+                    self.activity.summary(self.progress.get_nowait())
+            except Empty:
+                pass
         if not self.job or not self.job[0].done():
             return
         future, flag, kind = self.job
         self.job = None
         self.send.setEnabled(True)
+        self.update_review()
         self.cancel.setEnabled(False)
         if flag.is_set():
             return
@@ -393,6 +470,9 @@ class Assistant(QWidget):
                 if kind != "download":
                     self.ask_provider(flag)
                 return
+            if kind in {"patch", "rollback"} and type(error).__name__ == "VersionConflict":
+                self.post("tool", "Файл изменился. Перечитайте конфигурацию.")
+                return
             self.post("tool", "Ошибка запроса. Проверьте подключение, вход и настройки провайдера."
                       if kind == "provider" else "Операция сервера не выполнена.")
             return
@@ -409,26 +489,55 @@ class Assistant(QWidget):
             self.complete_download(result[2])
         elif kind == "provider":
             self.finish_operation("done", f"Ответ получен · {len(result['reply'])} символов")
-            self.post("assistant", result["reply"])
-            self.apply_result(result, flag)
+            if result["reply"].strip():
+                self.post("assistant", result["reply"])
+            self.apply_result(result, flag, continue_provider=True)
+        elif kind in {"patch", "rollback"}:
+            snapshot, backup = result
+            if self.change is not None:
+                self.snapshots[self.change["name"]] = snapshot
+                self.change["applied"] = snapshot if kind == "patch" else None
+            self.update_review()
+            outcome = f"Правка применена. Резервная копия · {backup}" if backup else "Правка откачена."
+            self.finish_operation("done", outcome)
+            self.post("tool", outcome)
+        elif kind == "backup":
+            self.finish_operation("done", f"Создана копия · {result}")
+            self.post("tool", f"Создана копия · {result}")
         else:
             argument, snapshot, output = result
             if snapshot is not None:
                 self.snapshots[argument] = snapshot
             self.finish_operation("done", self.output_detail(output))
-            self.post("tool", output)
+            self.post("tool", output, preview=f"Конфигурация прочитана · {argument}" if snapshot else None)
+            if kind == "follow":
+                self.ask_provider(flag)
 
-    def apply_result(self, result, flag):
+    def apply_result(self, result, flag, *, continue_provider=False):
         action, argument, content = (result[name] for name in ("action", "argument", "text"))
         if action == "none":
             return
         mode = self.mode.currentData()
+        if action not in READ | WRITE:
+            self.post("tool", "Неподдерживаемое действие.")
+            return
+        try:
+            validate(action, argument, content)
+        except ValueError as error:
+            self.post("tool", str(error))
+            return
         decision = permission("read-only" if self.web_requests else mode, action)
+        safe = "players" if "servertest.ini" in self.configs else "list"
+        if mode == "full" and action in WRITE and decision != "deny":
+            decision = "allow" if action == "command" and argument == safe else "confirm"
         if decision == "deny":
             self.activity.summary("Действие заблокировано правилами доступа.")
             self.post("tool", "Действие заблокировано правилами доступа.")
             return
         scope = self.scope
+        if action == "save":
+            self.stage_change(argument, content)
+            return
         if decision == "confirm":
             self.activity.summary("Ожидание подтверждения")
             if not self.confirm_action(action, argument, content):
@@ -437,14 +546,6 @@ class Assistant(QWidget):
                 return
         if (scope != self.current_scope() or flag.is_set() or not self.isVisible()
                 or mode != self.mode.currentData()):
-            return
-        if action not in READ | WRITE:
-            self.post("tool", "Неподдерживаемое действие.")
-            return
-        try:
-            validate(action, argument, content)
-        except ValueError as error:
-            self.post("tool", str(error))
             return
         if action in {"web_read", "web_search"}:
             if len(self.web_requests) >= 5 or (action, argument) in self.web_requests:
@@ -477,20 +578,28 @@ class Assistant(QWidget):
         labels = {"status": "Состояние сервера", "logs": "Журнал Minecraft", "read": "Чтение файла",
                   "list": "Список файлов", "save": "Сохранение файла", "command": f"/{argument.split(' ', 1)[0]}" if action == "command" else "Команда Minecraft",
                   "start": "Запуск сервера", "stop": "Остановка сервера", "restart": "Перезапуск сервера"}
-        if action == "logs" and (session is not None or files is not None):
+        kind = "follow" if continue_provider and action in READ else "tool"
+        if action in {"search", "mods", "logfile"} and files is not None:
+            self.start_operation({"search": "Поиск по конфигам", "mods": "Инвентаризация модов",
+                                  "logfile": "Чтение журнала"}[action], "file")
+            self.set_job(self.executor.submit(self.query_files, files, action, argument), flag, kind)
+        elif action == "logs" and (session is not None or files is not None or self.window.demo):
             self.start_operation(labels[action], "console")
             output = self.window.output.toPlainText()[-12000:]
             self.finish_operation("done", self.output_detail(output))
-            self.post("tool", output)
-        elif action in {"read", "list", "save"} and files is not None:
+            self.post("tool", output, preview=f"Журнал прочитан · {len(output)} символов"
+                      if continue_provider else None)
+            if continue_provider:
+                self.ask_provider(flag)
+        elif action in {"read", "list"} and files is not None:
             self.start_operation(labels[action], "file")
             snapshot = self.snapshots.get(argument)
             self.set_job(self.executor.submit(self.file_action, files, action, argument, content,
-                                              snapshot), flag, "tool")
+                                              snapshot), flag, kind)
         elif session is not None and action in {"status", "command", "start", "stop", "restart"}:
             self.start_operation(labels[action], "console")
             self.set_job(self.executor.submit(self.remote_action, session, action, argument),
-                         flag, "tool")
+                         flag, kind)
         elif connection is not None and session is None and hasattr(connection, "process") and action in {
             "status", "command", "start", "stop", "restart"
         }:
@@ -499,6 +608,8 @@ class Assistant(QWidget):
                 output = connection.process.state().name
                 self.finish_operation("done", self.output_detail(output))
                 self.post("tool", output)
+                if continue_provider:
+                    self.ask_provider(flag)
             else:
                 button = self.window.send if action == "command" else self.window.server_buttons.get(action)
                 if button and button.isEnabled():
@@ -529,6 +640,10 @@ class Assistant(QWidget):
         return "", None, session.send(action, argument if action == "command" else None)[-12000:]
 
     @staticmethod
+    def query_files(files, action, argument):
+        return "", None, file_query(files, action, argument)
+
+    @staticmethod
     def file_action(files, action, argument, content, snapshot):
         if action == "list":
             return "", None, "\n".join(name + ("/" if folder else "")
@@ -538,10 +653,7 @@ class Assistant(QWidget):
             if len(snapshot.data) > 65536:
                 raise ValueError("Размер файла превышает 64 КиБ.")
             return argument, snapshot, text.text
-        if snapshot is None:
-            raise ValueError("Сначала прочитайте текущую версию файла.")
-        updated = files.save(argument, snapshot, content.encode("utf-8"))
-        return argument, updated, f"Файл сохранён · {argument}"
+        raise ValueError("Неподдерживаемая файловая операция.")
 
     def shutdown(self):
         self.cancel_request()

@@ -5,10 +5,37 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
 from unittest.mock import MagicMock, patch
+from zipfile import ZipFile
 
-from mc_client.assistant import permission
+from mc_client.assistant import file_query, permission
 from mc_client.assistant_skills import installed_skills, load_skill
 from mc_client.assistant_web import PublicConnection, fetch, public_addresses, target
+from mc_client.local_files import LocalFiles
+
+
+class InventoryTest(unittest.TestCase):
+    def test_local_inventory_search_and_log_tail(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "server.properties").write_text("rcon.password=secret\nmotd=Realm\n", encoding="utf-8")
+            (root / "mods").mkdir()
+            with ZipFile(root / "mods" / "example.jar", "w") as archive:
+                archive.writestr("fabric.mod.json",
+                                 '{"id":"example","version":"1.0","depends":{"minecraft":"1.21.1"}}')
+            (root / "crash-reports").mkdir()
+            (root / "crash-reports" / "crash-2026-01-02.txt").write_text("First crash", encoding="utf-8")
+            (root / "crash-reports" / "crash-2026-01-03.txt").write_text("x" * 15000 + "Latest crash",
+                                                                      encoding="utf-8")
+            files = LocalFiles(root)
+
+            self.assertEqual(file_query(files, "search", "RCON"), "server.properties:1")
+            inventory = file_query(files, "mods", "")
+            self.assertIn("mods/example.jar", inventory)
+            self.assertIn('"minecraft": "1.21.1"', inventory)
+            excerpt = file_query(files, "logfile", "crash")
+            self.assertTrue(excerpt.startswith("crash-reports/crash-2026-01-03.txt\n"))
+            self.assertTrue(excerpt.endswith("Latest crash"))
+            self.assertLess(len(excerpt), 12100)
 
 
 class InternetTest(unittest.TestCase):

@@ -1,6 +1,17 @@
 name: Linux packages
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      verify_live:
+        type: boolean
+        default: false
+      artifact_run:
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       version:

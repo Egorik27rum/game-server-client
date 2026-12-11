@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 import json
+from pathlib import Path
 
 from .settings import settings_path, write_setting
 from .ssh import validate_host
@@ -17,10 +18,16 @@ class Profile:
     identity: str = ""
 
     def __post_init__(self):
-        if self.mode != "remote" or not self.directory or not self.game:
+        if self.mode not in {"local", "remote"} or not self.directory:
             raise ValueError("Укажите каталог и игровой адрес.")
         if any(ord(char) < 32 for char in self.directory):
             raise ValueError("Недопустимый символ в каталоге.")
+        if self.mode == "local":
+            if not Path(self.directory).is_absolute():
+                raise ValueError("Укажите абсолютный путь к локальным файлам конфигурации.")
+            return
+        if not self.game:
+            raise ValueError("Укажите игровой адрес.")
         validate_host(self.host)
         if not self.directory.startswith("/"):
             raise ValueError("Укажите абсолютный путь к серверу на удалённой машине.")

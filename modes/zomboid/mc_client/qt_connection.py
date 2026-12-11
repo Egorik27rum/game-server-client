@@ -56,12 +56,13 @@ class Connection(QObject):
         self.last_error = ""
         self.log_prefix = ""
         self.ssh_available = False
-        window.connection_button.clicked.connect(self.toggle)
-        window.send.clicked.connect(self.send_command)
-        window.command.returnPressed.connect(self.send_command)
-
+        self.controls = [(window.connection_button.clicked, self.toggle),
+                         (window.send.clicked, self.send_command),
+                         (window.command.returnPressed, self.send_command)]
         for action, control in window.server_buttons.items():
-            control.clicked.connect(lambda checked=False, name=action: self.run(name))
+            self.controls.append((control.clicked, lambda checked=False, name=action: self.run(name)))
+        for signal, slot in self.controls:
+            signal.connect(slot)
         self.timer = QTimer(self, interval=100)
         self.timer.timeout.connect(self.refresh)
         self.timer.start()
@@ -78,6 +79,14 @@ class Connection(QObject):
             dialog = Setup(self.window, self.profile)
             if dialog.exec():
                 self.profile = dialog.profile
+                self.window.profile = self.profile
+                if self.profile.mode == "local":
+                    self.close()
+                    self.window.connection = None
+                    self.window.host = ""
+                    self.window.attach_local(self.profile)
+                    self.deleteLater()
+                    return
                 self.connect_host(self.profile.host, remember=False)
             return
         host, accepted = QInputDialog.getText(self.window, "Подключение OpenSSH",
@@ -98,6 +107,7 @@ class Connection(QObject):
         self.disconnect()
         self.session = session
         self.host = host
+        self.window.host = host
         self.console = Console(session)
         self.window.files.attach(session)
         self.window.output.clear()
@@ -130,6 +140,9 @@ class Connection(QObject):
 
     def close(self):
         self.timer.stop()
+        for signal, slot in self.controls:
+            signal.disconnect(slot)
+        self.controls.clear()
         self.disconnect()
         self.executor.shutdown(wait=False, cancel_futures=True)
 
@@ -179,7 +192,7 @@ class Connection(QObject):
             return
         if action in ("stop", "restart"):
             prompt = "Остановить сервер?" if action == "stop" else "Перезапустить сервер?"
-            answer = QMessageBox.question(self.window, "Project Zomboid Server Client", prompt,
+            answer = QMessageBox.question(self.window, "RealmDesk · Project Zomboid", prompt,
                                           defaultButton=QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes or session is not self.session:
                 return

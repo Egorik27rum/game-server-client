@@ -12,7 +12,7 @@ FLATPAK_APP_ID = "io.github.Egorik27rum.GameServerClient"
 
 def choose_game(parent, current, stylesheet):
     dialog = QDialog(parent)
-    dialog.setWindowTitle("Выбор игры")
+    dialog.setWindowTitle("RealmDesk · Выбор игры")
     dialog.setStyleSheet(stylesheet)
     dialog.setMinimumWidth(280)
     layout = QVBoxLayout(dialog)

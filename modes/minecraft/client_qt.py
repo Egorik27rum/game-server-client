@@ -27,6 +27,7 @@ def main():
     from .mc_client.qt_window import MainWindow
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setApplicationDisplayName("RealmDesk")
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "mc_client" / "assets" / "app.ico")))
     from .mc_client.profile import load_profile
     from .mc_client.qt_setup import Setup

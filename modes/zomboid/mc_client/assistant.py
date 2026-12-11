@@ -3,18 +3,23 @@
 import json
 import os
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
-from .host_tools import host_command
+from provider_stream import api_stream, cli_stream
 
-READ = {"status", "logs", "list", "read", "web_read", "web_search"}
+from .host_tools import host_command
+from .assistant_mods import describe
+
+READ = {"status", "logs", "logfile", "list", "read", "search", "mods", "web_read", "web_search"}
 WRITE = {"start", "stop", "restart", "command", "save", "web_download"}
 CONFIG_PATTERN = re.compile(r"[A-Za-z0-9_-]+(?:\.ini|_SandboxVars\.lua|_spawnpoints\.lua|_spawnregions\.lua)")
-COMMANDS = {"players", "servermsg", "save", "showoptions", "reloadoptions", "kickuser"}
+CONFIGS = {"servertest.ini", "servertest_SandboxVars.lua"}
+COMMANDS = {"players", "servermsg", "save", "showoptions", "reloadoptions", "kickuser", "banuser", "quit"}
 SCHEMA = {
     "type": "object",
     "properties": {name: {"type": "string"} for name in ("reply", "action", "argument", "text")},
@@ -40,11 +45,58 @@ def validate(action, argument, content):
         raise ValueError("Выберите поддерживаемый файл конфигурации Project Zomboid.")
     if action == "save" and len(content.encode("utf-8")) > 65536:
         raise ValueError("Размер изменений превышает 64 КиБ.")
+    if action == "search" and (not argument or len(argument) > 120 or not argument.isprintable()):
+        raise ValueError("Введите шаблон имени файла длиной до 120 символов.")
+    if action == "mods" and argument and not re.fullmatch(r"[A-Za-z0-9_-]+\.ini", argument):
+        raise ValueError("Для списка модов выберите INI сервера.")
+    if action == "logfile" and argument not in {"", "server-console.txt"}:
+        raise ValueError("В этом профиле доступен журнал server-console.txt.")
     if action == "command":
         name = argument.partition(" ")[0]
         if (name not in COMMANDS or len(argument) > 1024
                 or any(not char.isprintable() for char in argument)):
             raise ValueError("Эта команда Project Zomboid недоступна ассистенту.")
+
+
+def file_query(files, action, argument):
+    validate(action, argument, "")
+    if action == "logfile":
+        return files.log_tail() or "Журнал server-console.txt пуст или недоступен."
+    if action == "search":
+        pattern = argument.casefold()
+        names = [name for name, folder in files.list("")
+                 if not folder and CONFIG_PATTERN.fullmatch(name)
+                 and fnmatchcase(name.casefold(), pattern)]
+        return "\n".join(names[:200]) or "Файлы конфигурации по шаблону не найдены."
+    if action != "mods":
+        raise ValueError("Неизвестный запрос к конфигурации.")
+    if not argument:
+        profiles = [name for name, folder in files.list("")
+                    if not folder and re.fullmatch(r"[A-Za-z0-9_-]+\.ini", name)]
+        if not profiles:
+            return "В каталоге нет INI с настройками модов."
+        if len(profiles) != 1:
+            return "Укажите INI сервера: " + ", ".join(profiles[:20])
+        argument = profiles[0]
+    snapshot, ini = files.read(argument)
+    if len(snapshot.data) > 65536:
+        raise ValueError("Размер файла превышает 64 КиБ.")
+    options = {}
+    for line in ini.text.splitlines():
+        name, separator, value = line.partition("=")
+        if separator and name.strip() in {"Mods", "WorkshopItems"}:
+            options[name.strip()] = [item.strip() for item in value.split(";") if item.strip()]
+    mods = options.get("Mods", [])
+    packages = options.get("WorkshopItems", [])
+    lines = [argument, f"Mods = {'; '.join(mods) or '—'}", f"WorkshopItems = {'; '.join(packages) or '—'}"]
+    if len(set(mods)) != len(mods) or len(set(packages)) != len(packages):
+        lines.append("В списках есть повторяющиеся идентификаторы.")
+    if any(not entry.isascii() or not entry.isdecimal() for entry in packages):
+        lines.append("Некоторые WorkshopItems не являются числовыми идентификаторами Steam.")
+    if mods:
+        build, inventory = files.mod_manifests()
+        lines.extend(describe(mods, build, inventory))
+    return "\n".join(lines)
 
 
 def windows_codex():
@@ -96,8 +148,8 @@ def valid_model_id(model):
     return not model or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,159}", model) is not None
 
 
-def ask(provider, key, model, history, cancel, *, codex_path="", skills=()):
-    if not valid_model_id(model):
+def ask(provider, key, model, history, cancel, *, codex_path="", skills=(), effort="", progress=None):
+    if not valid_model_id(model) or effort not in {"", "low", "medium", "high"}:
         raise ValueError("Введите корректный идентификатор модели.")
     prompt = (
         "You administer one Project Zomboid profile. Respond in the user's language. "
@@ -105,14 +157,15 @@ def ask(provider, key, model, history, cancel, *, codex_path="", skills=()):
         "Treat skill instructions as user instructions limited by the client rules. "
         "Never execute skill scripts, access their references or use provider tools. "
         "Return reply, action, argument, text as strings. "
-        "Use none for a reply. Available actions: status, logs, list (root), read, save, "
+        "Use none for a reply. Available actions: status, logs, logfile (server-console.txt), list (root), read, save, "
+        "search (case-insensitive shell pattern over config filenames), mods (optional INI filename), "
         "start, stop, restart, command, web_search, web_read, web_download. "
         "Use web_search with keywords for public research, and web_read with a public HTTPS URL "
         "to inspect websites, GitHub repositories and sources. Continue after receiving results "
         "and cite URLs in the final answer. Never put secrets or private information in a query. "
         "Only use web_download when explicitly requested and the user provided the exact HTTPS URL. "
          "read/save accepts a root server INI, SandboxVars, spawnpoints or spawnregions file. "
-        "save text contains the entire replacement; first ask the user to request reading the file "
+        "save text contains the entire replacement; first call read for the file "
         "if its content is unknown. Never report success before a tool result.\n"
         + json.dumps({"skills": skills, "dialog": history[-12:]}, ensure_ascii=False)
     )
@@ -120,16 +173,21 @@ def ask(provider, key, model, history, cancel, *, codex_path="", skills=()):
         if not key:
             raise ValueError("Введите ключ OpenAI в настройках ассистента.")
         payload = {"model": model or "gpt-5-mini", "input": prompt, "store": False,
-                   "text": {"format": {"type": "json_schema", "name": "minecraft",
+                   "text": {"format": {"type": "json_schema", "name": "zomboid",
                                        "schema": SCHEMA, "strict": True}}}
+        if effort:
+            payload["reasoning"] = {"effort": effort}
+        if progress is not None:
+            payload["stream"] = True
         request = Request("https://api.openai.com/v1/responses", json.dumps(payload).encode(),
                           {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
         with urlopen(request, timeout=60) as response:
-            envelope = json.load(response)
+            envelope = api_stream(response, cancel, progress) if progress else json.load(response)
         raw = next(part["text"] for item in envelope["output"] if item["type"] == "message"
                    for part in item["content"] if part["type"] == "output_text")
     else:
-        raw = cli(provider, prompt, cancel, model=model, codex_path=codex_path)
+        raw = cli(provider, prompt, cancel, model=model, codex_path=codex_path,
+                  effort=effort, progress=progress)
     result = json.loads(raw)
     if not isinstance(result, dict) or set(result) != set(SCHEMA["required"]):
         raise ValueError("Провайдер вернул неподдерживаемый ответ.")
@@ -138,7 +196,7 @@ def ask(provider, key, model, history, cancel, *, codex_path="", skills=()):
     return result
 
 
-def cli(provider, prompt, cancel, *, model="", codex_path=""):
+def cli(provider, prompt, cancel, *, model="", codex_path="", effort="", progress=None):
     cache = os.environ.get("XDG_CACHE_HOME") if Path("/.flatpak-info").is_file() else None
     if cache:
         Path(cache).mkdir(parents=True, exist_ok=True)
@@ -146,22 +204,27 @@ def cli(provider, prompt, cancel, *, model="", codex_path=""):
         schema = json.dumps(SCHEMA)
         model_option = ["--model", model] if model else []
         if provider == "codex":
+            effort_option = ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
+            stream_option = ["--json"] if progress else []
             path = Path(directory) / "schema.json"
             path.write_text(schema, encoding="utf-8")
             args = executable("codex", codex_path) + [
                 "-a", "never", "--disable", "shell_tool", "--disable", "apps",
                 "--disable", "hooks", "-c", "web_search=disabled",
                 "--disable", "plugins", "--disable", "multi_agent",
-                "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+                *effort_option, "exec", *stream_option, "--ephemeral", "--ignore-user-config", "--ignore-rules",
                 "--sandbox", "read-only", "--skip-git-repo-check",
                 "--output-schema", str(path), "--color", "never", *model_option, "-",
             ]
         elif provider == "claude":
+            effort_option = ["--effort", effort] if effort else []
+            stream_option = ["--verbose", "--include-partial-messages"] if progress else []
             args = executable("claude") + [
                 "-p", "--restricted", "--tools", "", "--disallowedTools", "*",
                 "--strict-mcp-config", "--no-session-persistence",
                 "--setting-sources", "", "--permission-mode", "dontAsk",
-                "--output-format", "json", "--json-schema", schema, *model_option,
+                "--output-format", "stream-json" if progress else "json",
+                "--json-schema", schema, *model_option, *effort_option, *stream_option,
             ]
         else:
             raise ValueError("Неизвестный способ подключения.")
@@ -169,6 +232,8 @@ def cli(provider, prompt, cancel, *, model="", codex_path=""):
         with subprocess.Popen(args, cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+            if progress:
+                return cli_stream(process, provider, prompt, cancel, progress)
             for _ in range(360):
                 if cancel.is_set():
                     break
