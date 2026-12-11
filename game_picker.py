@@ -7,6 +7,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 GAMES = {"minecraft": "Minecraft", "zomboid": "Project Zomboid"}
+FLATPAK_APP_ID = "io.github.Egorik27rum.GameServerClient"
 
 
 def choose_game(parent, current, stylesheet):
@@ -43,8 +44,11 @@ def switch_game(window, current, stylesheet):
     if game is None or not window.can_close():
         return
 
-    command = [os.environ.get("APPIMAGE") or sys.executable]
-    if not getattr(sys, "frozen", False):
+    if Path("/.flatpak-info").is_file():
+        command = ["flatpak-spawn", "--host", "flatpak", "run", FLATPAK_APP_ID]
+    else:
+        command = [os.environ.get("APPIMAGE") or sys.executable]
+    if not getattr(sys, "frozen", False) and command[0] == sys.executable:
         command.append(str(Path(__file__).with_name("game_server_client.py")))
     command.extend(("--game", game))
     if window.demo:
