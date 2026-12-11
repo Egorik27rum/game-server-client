@@ -17,6 +17,8 @@ from .qt_glow import WorkspaceGlow
 from .qt_quick_commands import QuickCommands
 from .qt_search import TextSearch
 from .qt_style import STYLE
+from game_picker import switch_game
+
 from .qt_updates import UpdateCheck
 
 
@@ -236,6 +238,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self.update_button)
         self.connection_button = button("Подключить")
         row.addWidget(self.connection_button)
+        self.game_button = button("Выбрать игру")
+        self.game_button.setToolTip("Переключить игру")
+        self.game_button.clicked.connect(lambda: switch_game(self, "minecraft", STYLE))
+        row.addWidget(self.game_button)
         for symbol, title, action in (
             ("−", "Свернуть окно", self.showMinimized),
             ("□", "Развернуть окно", self.toggle_maximized),
@@ -512,7 +518,7 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, event):
-        if not self.update_check.installing and not self.can_close():
+        if not self.property("switchingGame") and not self.update_check.installing and not self.can_close():
             event.ignore()
             return
         if self.files is not None:

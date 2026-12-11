@@ -5,8 +5,8 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter, QRadialGradient, QR
 from PySide6.QtWidgets import QWidget
 
 
-TOP = (105, 145, 201)
-BOTTOM = (102, 163, 166)
+TOP = (127, 131, 242)
+BOTTOM = (176, 127, 228)
 HALF_CYCLE_MS = 12_000
 
 

@@ -326,8 +326,8 @@ class FileWorkspace(QObject):
         transport = getattr(self.files, "transport", "SFTP")
         self.window.transfer.setText(f"●  {transport} · {state}")
         self.window.transfer.setToolTip(details)
-        color = {"Ошибка": "#f48771", "Конфликт версий": "#f3bc61", "Отключено": "#829ab7"}
-        self.window.transfer.setStyleSheet("color: " + color.get(state, "#55e5ca"))
+        color = {"Ошибка": "#f48771", "Конфликт версий": "#f3bc61", "Отключено": "#a1a1c6"}
+        self.window.transfer.setStyleSheet("color: " + color.get(state, "#d0b1fa"))
         self.update_controls()
 
     def update_controls(self):

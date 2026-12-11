@@ -6,15 +6,15 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolButton, QTreeWidget, QT
 
 
 STATUS = {
-    "running": ("Выполняется", "#6ccaff"),
-    "done": ("Готово", "#55e5ca"),
+    "running": ("Выполняется", "#aaa8ff"),
+    "done": ("Готово", "#d0b1fa"),
     "error": ("Ошибка", "#f48771"),
-    "cancelled": ("Отменено", "#a4b7cf"),
+    "cancelled": ("Отменено", "#b8b9d8"),
 }
 TYPES = {
-    "request": ("Провайдер", "#829ab7"),
-    "web": ("HTTPS", "#6ccaff"),
-    "file": ("Файл", "#55e5ca"),
+    "request": ("Провайдер", "#a1a1c6"),
+    "web": ("HTTPS", "#aaa8ff"),
+    "file": ("Файл", "#d0b1fa"),
     "console": ("Project Zomboid", "#e9c98e"),
 }
 

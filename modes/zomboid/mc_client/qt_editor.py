@@ -22,7 +22,7 @@ def paint_background_dots(widget, dirty, top=0):
         for x in range(0, area.right() + 1, 52):
             center = QPointF(x + row.randint(6, 45), y + row.randint(6, 33))
             radius = row.choice((.7, .9, 1.15))
-            painter.setBrush(QColor(144, 182, 218, row.randint(24, 47)))
+            painter.setBrush(QColor(169, 159, 228, row.randint(24, 47)))
             painter.drawEllipse(center, radius, radius)
 
 
@@ -35,9 +35,9 @@ class EditorTabs(QTabWidget):
 
 class Syntax(QSyntaxHighlighter):
     def highlightBlock(self, text):
-        muted = QColor("#829ab7")
-        key = QColor("#6ccaff")
-        value = QColor("#55e5ca")
+        muted = QColor("#a1a1c6")
+        key = QColor("#aaa8ff")
+        value = QColor("#d0b1fa")
         stripped = text.lstrip()
         if stripped.startswith(("#", "!")):
             self.setFormat(0, len(text), muted)
@@ -68,8 +68,8 @@ class Gutter(QWidget):
                 break
             if block.isVisible():
                 if block == editor.textCursor().block():
-                    painter.fillRect(0, top, self.width(), Editor.LINE_HEIGHT, QColor("#182437"))
-                painter.setPen(QColor("#829ab7"))
+                    painter.fillRect(0, top, self.width(), Editor.LINE_HEIGHT, QColor("#252744"))
+                painter.setPen(QColor("#a1a1c6"))
                 painter.drawText(QRect(0, top, self.width() - 13, Editor.LINE_HEIGHT),
                                  Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                                  str(block.blockNumber() + 1))
@@ -128,7 +128,7 @@ class Editor(QTextEdit):
         line = QTextEdit.ExtraSelection()
         line.cursor = self.textCursor()
         line.cursor.clearSelection()
-        line.format.setBackground(QColor("#182437"))
+        line.format.setBackground(QColor("#252744"))
         line.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
         self.setExtraSelections([line])
         self.gutter.update()
@@ -142,7 +142,7 @@ class Minimap(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#121d30"))
+        painter.fillRect(self.rect(), QColor("#1b1b37"))
         if self.editor is None:
             return
         block = self.editor.document().firstBlock()
@@ -151,7 +151,7 @@ class Minimap(QWidget):
             text = block.text()
             if text:
                 width = min(len(text) * 2, 88)
-                color = "#53677f" if text.lstrip().startswith("#") else "#30616c"
+                color = "#67678f" if text.lstrip().startswith("#") else "#57528a"
                 painter.fillRect(8, y, width, 2, QColor(color))
             block = block.next()
             y += 5

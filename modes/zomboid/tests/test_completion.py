@@ -53,11 +53,11 @@ class CompletionTest(unittest.TestCase):
         catalog = (*CATALOG, Command("give", ("/give <target> <item> [<count>]",)))
         text = '/give @e[name="Alex Smith"] minecraft:stone 2'
         self.assertEqual([(text[start:end], color) for start, end, color in command_colors(catalog, text)],
-                         [("/give", "#aaaaaa"), ('@e[name="Alex Smith"]', "#55ffff"),
-                          ("minecraft:stone", "#ffff55"), ("2", "#55ff55")])
+                         [("/give", "#c5c3dc"), ('@e[name="Alex Smith"]', "#aaa8ff"),
+                          ("minecraft:stone", "#d0b1fa"), ("2", "#b8c5ff")])
         literal = list(command_colors(catalog, "/difficulty normal"))
         invalid = list(command_colors(catalog, "/difficulty wrong"))
-        self.assertEqual(literal[-1][-1], "#aaaaaa")
-        self.assertEqual(invalid[-1][-1], "#ff5555")
+        self.assertEqual(literal[-1][-1], "#c5c3dc")
+        self.assertEqual(invalid[-1][-1], "#f48771")
         say = (Command("say", ("/say <message>",)),)
-        self.assertEqual(list(command_colors(say, "/say hello world"))[-1], (5, 16, "#55ffff"))
+        self.assertEqual(list(command_colors(say, "/say hello world"))[-1], (5, 16, "#aaa8ff"))

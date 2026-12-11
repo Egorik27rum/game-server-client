@@ -33,7 +33,7 @@ def main():
 
     demo = args.demo or args.demo_conflict
     profile = None if args.host or demo else load_profile()
-    if not demo and (args.setup or (not args.host and profile is None and not settings_path().is_file())):
+    if not demo and args.setup:
         backdrop = MainWindow(None)
         backdrop.show()
         setup = Setup(backdrop, profile=profile)
@@ -44,7 +44,7 @@ def main():
         profile = setup.profile
 
     window = MainWindow(args.host if args.host and not args.setup else
-                        (profile.host if profile else load_host()), demo=demo,
+                        (profile.host if profile else load_host() if settings_path().is_file() else None), demo=demo,
                         conflict=args.demo_conflict, profile=profile)
     if installed_client():
         from PySide6.QtCore import QTimer

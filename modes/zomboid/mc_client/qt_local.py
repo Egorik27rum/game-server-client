@@ -47,7 +47,7 @@ class LocalConnection(QObject):
         window = self.window
         window.ssh_status.setText(f"●  Локально · {self.profile.game}")
         window.ssh_status.setToolTip(str(self.root))
-        window.ssh_status.setStyleSheet("color: #55e5ca")
+        window.ssh_status.setStyleSheet("color: #d0b1fa")
         window.send.setEnabled(available)
         window.command.setEnabled(available)
         window.set_quick_available(available)

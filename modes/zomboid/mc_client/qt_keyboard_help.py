@@ -49,7 +49,7 @@ def show_keyboard_help(window):
             item = QTableWidgetItem(value)
             item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             if column == 0:
-                item.setForeground(QColor("#55e5ca"))
+                item.setForeground(QColor("#d0b1fa"))
             table.setItem(row, column, item)
     table.setColumnWidth(0, 234)
     table.resizeRowsToContents()

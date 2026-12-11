@@ -73,10 +73,10 @@ class CommandLine(QTextEdit):
         self.popup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.popup.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.popup.setStyleSheet(
-            'QListWidget#commandSuggestions { background: #101010; color: #fff; border: 1px solid #454545; } '
+            'QListWidget#commandSuggestions { background: #16172e; color: #eeedfa; border: 1px solid #545279; } '
             'QListWidget::item { padding: 3px 7px; } '
-            'QListWidget::item:selected { color: #ffff55; background: #292929; } '
-            'QScrollBar:vertical { width: 7px; background: #171717; } '
+            'QListWidget::item:selected { color: #d0b1fa; background: #3e3a69; } '
+            'QScrollBar:vertical { width: 7px; background: #12132a; } '
             'QScrollBar::handle:vertical { background: #555; min-height: 12px; } '
             'QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; } '
             'QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }')
@@ -187,7 +187,7 @@ class CommandLine(QTextEdit):
             return
         painter = QPainter(self.viewport())
         painter.setFont(self.font())
-        painter.setPen(QColor("#808080"))
+        painter.setPen(QColor("#a1a1c6"))
         start = self.cursorRect(cursor).topLeft()
         painter.drawText(start + QPoint(0, self.fontMetrics().ascent()), suggestion.text[len(typed):])
 

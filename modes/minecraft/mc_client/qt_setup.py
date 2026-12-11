@@ -64,9 +64,6 @@ QComboBox QAbstractItemView {
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.form = QFormLayout(self)
-        from game_picker import add_game_button
-
-        add_game_button(self, self.form, "minecraft")
         self.mode = QComboBox()
         self.mode.addItems(["Локальный сервер", "Удалённый · домен", "Удалённый · IP или имя хоста", "Удалённый · Termux"])
         self.form.addRow("Сценарий", self.mode)

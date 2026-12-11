@@ -1,53 +1,57 @@
-import argparse
 import subprocess
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 GAMES = {"minecraft": "Minecraft", "zomboid": "Project Zomboid"}
 
 
-def choose_game(parent=None):
+def choose_game(parent, current, stylesheet):
     dialog = QDialog(parent)
     dialog.setWindowTitle("Выбор игры")
+    dialog.setStyleSheet(stylesheet)
+    dialog.setMinimumWidth(280)
     layout = QVBoxLayout(dialog)
-    layout.addWidget(QLabel("Выберите игру для управления сервером"))
-    selection = []
+    layout.setContentsMargins(16, 16, 16, 16)
+    layout.setSpacing(8)
+    layout.addWidget(QLabel(f"Сейчас открыт {GAMES[current]}"))
+    selection = None
 
     def choose(game):
-        selection.append(game)
+        nonlocal selection
+        selection = game
         dialog.accept()
 
     for game, title in GAMES.items():
         button = QPushButton(title)
-        layout.addWidget(button)
+        button.setEnabled(game != current)
         button.clicked.connect(lambda checked=False, game=game: choose(game))
+        layout.addWidget(button)
     dialog.exec()
-    return selection[0] if selection else None
+    return selection
 
 
 def settings():
     return QSettings("Egorik27rum", "GameServerClient")
 
 
-def add_game_button(dialog, form, current):
-    button = QPushButton(f"Выбрать игру · {GAMES[current]}")
-    form.addRow("Игра", button)
+def switch_game(window, current, stylesheet):
+    game = choose_game(window, current, stylesheet)
+    if game is None or not window.can_close():
+        return
 
-    def switch():
-        game = choose_game(dialog)
-        if game is None or game == current:
-            return
-        command = [sys.executable]
-        if not getattr(sys, "frozen", False):
-            command.append(str(Path(__file__).with_name("game_server_client.py")))
-        try:
-            subprocess.Popen([*command, "--game", game, "--setup"])
-        except OSError as error:
-            QMessageBox.warning(dialog, "Выбор игры", str(error))
-            return
-        dialog.reject()
-
-    button.clicked.connect(switch)
+    command = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        command.append(str(Path(__file__).with_name("game_server_client.py")))
+    command.extend(("--game", game))
+    if window.demo:
+        command.append("--demo")
+    try:
+        subprocess.Popen(command)
+    except OSError as error:
+        QMessageBox.warning(window, "Выбор игры", str(error))
+        return
+    window.setProperty("switchingGame", True)
+    window.close()

@@ -6,8 +6,8 @@ import re
 LOG_COLORS = {
     "error": "#f48771",
     "warning": "#e6ce79",
-    "info": "#89d185",
-    "neutral": "#eef3f6",
+    "info": "#bcb7ff",
+    "neutral": "#efedfa",
 }
 
 LEVELS = {

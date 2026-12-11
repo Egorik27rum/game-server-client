@@ -33,28 +33,28 @@ class Setup(QDialog):
         super().__init__(parent)
         palette = self.palette()
         for role, color in (
-            (QPalette.ColorRole.Base, "#0b111d"),
-            (QPalette.ColorRole.Button, "#182437"),
-            (QPalette.ColorRole.Text, "#e5edf7"),
-            (QPalette.ColorRole.ButtonText, "#e5edf7"),
-            (QPalette.ColorRole.Highlight, "#294361"),
-            (QPalette.ColorRole.HighlightedText, "#e5edf7"),
-            (QPalette.ColorRole.Link, "#6ccaff"),
+            (QPalette.ColorRole.Base, "#0d0e20"),
+            (QPalette.ColorRole.Button, "#252744"),
+            (QPalette.ColorRole.Text, "#eeedfa"),
+            (QPalette.ColorRole.ButtonText, "#eeedfa"),
+            (QPalette.ColorRole.Highlight, "#3e3a69"),
+            (QPalette.ColorRole.HighlightedText, "#eeedfa"),
+            (QPalette.ColorRole.Link, "#aaa8ff"),
         ):
             palette.setColor(role, QColor(color))
         self.setPalette(palette)
         self.setStyleSheet(STYLE + """
 QComboBox, QSpinBox {
-    background: #0b111d;
-    border: 1px solid #202e42;
+    background: #0d0e20;
+    border: 1px solid #343454;
     border-radius: 4px;
     padding: 5px 8px;
 }
-QComboBox:focus, QSpinBox:focus { border-color: #4a7896; }
+QComboBox:focus, QSpinBox:focus { border-color: #8179bc; }
 QComboBox QAbstractItemView {
-    background: #182437;
-    color: #e5edf7;
-    selection-background-color: #294361;
+    background: #252744;
+    color: #eeedfa;
+    selection-background-color: #3e3a69;
 }
 """)
         self.setWindowTitle("Настройка Project Zomboid Server Client")
@@ -63,9 +63,6 @@ QComboBox QAbstractItemView {
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.form = QFormLayout(self)
-        from game_picker import add_game_button
-
-        add_game_button(self, self.form, "zomboid")
         self.mode = QComboBox()
         self.mode.addItems(["Termux ARM64", "Удалённый · Linux"])
         self.form.addRow("Сценарий", self.mode)

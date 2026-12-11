@@ -7,9 +7,9 @@ import re
 LITERAL = r"[\w?.:/+-]+"
 LITERAL_PATTERN = re.compile(LITERAL)
 CHOICES_PATTERN = re.compile(rf"{LITERAL}(?:\|{LITERAL})*")
-ARGUMENT_COLORS = ("#55ffff", "#ffff55", "#55ff55", "#ff55ff", "#ffaa00")
-LITERAL_COLOR = "#aaaaaa"
-ERROR_COLOR = "#ff5555"
+ARGUMENT_COLORS = ("#aaa8ff", "#d0b1fa", "#b8c5ff", "#dfaeea", "#e9c98e")
+LITERAL_COLOR = "#c5c3dc"
+ERROR_COLOR = "#f48771"
 GREEDY_ARGUMENTS = {"<message>", "<command>", "<reason>"}
 SELECTORS = ("@a", "@e", "@n", "@p", "@r", "@s")
 ARGUMENT_VALUES = {

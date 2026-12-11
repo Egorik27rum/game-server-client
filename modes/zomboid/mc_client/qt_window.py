@@ -17,6 +17,8 @@ from .qt_glow import WorkspaceGlow
 from .qt_quick_commands import QuickCommands
 from .qt_search import TextSearch
 from .qt_style import STYLE
+from game_picker import switch_game
+
 from .qt_updates import UpdateCheck
 
 
@@ -233,6 +235,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self.update_button)
         self.connection_button = button("Подключить")
         row.addWidget(self.connection_button)
+        self.game_button = button("Выбрать игру")
+        self.game_button.setToolTip("Переключить игру")
+        self.game_button.clicked.connect(lambda: switch_game(self, "zomboid", STYLE))
+        row.addWidget(self.game_button)
         for symbol, title, action in (
             ("−", "Свернуть окно", self.showMinimized),
             ("□", "Развернуть окно", self.toggle_maximized),
@@ -450,7 +456,7 @@ class MainWindow(QMainWindow):
         self.encoding_status = label("", muted=True)
         row.addWidget(self.encoding_status)
         self.transfer = label("")
-        self.transfer.setStyleSheet("color: #55e5ca" if self.demo else "color: #829ab7")
+        self.transfer.setStyleSheet("color: #d0b1fa" if self.demo else "color: #a1a1c6")
         row.addWidget(self.transfer)
         row.addWidget(QSizeGrip(widget))
         return widget
@@ -509,7 +515,7 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, event):
-        if not self.update_check.installing and not self.can_close():
+        if not self.property("switchingGame") and not self.update_check.installing and not self.can_close():
             event.ignore()
             return
         if self.files is not None:
@@ -527,15 +533,15 @@ class MainWindow(QMainWindow):
 
     def populate_demo(self):
         self.ssh_status.setText("●  SSH · Подключено (демо)")
-        self.ssh_status.setStyleSheet("color: #55e5ca")
+        self.ssh_status.setStyleSheet("color: #d0b1fa")
         self.connection_button.setText("Отключить")
         self.connection_button.setEnabled(False)
         self.transfer.setText("●  SFTP · Демо")
         self.populate_tree()
         for stamp, level, message in LOG:
-            self.write_log_parts(((f"{stamp}  ", "#829ab7"),
-                                  (f"{level:7}", "#55e5ca" if level == "SSH" else "#6ccaff"),
-                                  (message + "\n", "#a4b7cf")))
+            self.write_log_parts(((f"{stamp}  ", "#a1a1c6"),
+                                  (f"{level:7}", "#d0b1fa" if level == "SSH" else "#aaa8ff"),
+                                  (message + "\n", "#b8b9d8")))
         self.open_file("servertest.ini", FILES["servertest.ini"].rstrip("\n"))
         self.open_file("servertest_SandboxVars.lua", FILES["servertest_SandboxVars.lua"].rstrip("\n"))
         self.tabs.setCurrentIndex(0)
@@ -695,7 +701,7 @@ class MainWindow(QMainWindow):
 
     def append_server_log(self, text, prefix):
         segments, pending, correction = split_log(text, prefix)
-        parts = ((segment, "#a4b7cf" if level == "neutral" else LOG_COLORS[level])
+        parts = ((segment, "#b8b9d8" if level == "neutral" else LOG_COLORS[level])
                  for segment, level in segments)
         self.write_log_parts(parts, correction)
         return pending
@@ -731,9 +737,9 @@ class MainWindow(QMainWindow):
         command = self.command.text().strip().removeprefix("/") if from_input else saved_command
         if not command:
             return
-        self.write_log_parts(((f"ДЕМО    > {command}\n", "#6ccaff"),))
+        self.write_log_parts(((f"ДЕМО    > {command}\n", "#aaa8ff"),))
         if command == "players":
-            self.write_log_parts(((LOG[-1][-1] + "\n", "#a4b7cf"),))
+            self.write_log_parts(((LOG[-1][-1] + "\n", "#b8b9d8"),))
         self.command.remember(command)
         if from_input:
             self.command.clear()

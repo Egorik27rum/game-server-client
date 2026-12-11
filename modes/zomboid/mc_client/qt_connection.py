@@ -70,7 +70,7 @@ class Connection(QObject):
     def toggle(self):
         if self.session is not None:
             self.disconnect()
-            self.set_status("Отключено", "#829ab7")
+            self.set_status("Отключено", "#a1a1c6")
             self.update_controls()
             return
         if self.profile:
@@ -155,7 +155,7 @@ class Connection(QObject):
             item.setEnabled(self.operation is None and
                             (self.server_state == "stopped" if action == "start" else running))
 
-    def notice(self, message, color="#a4b7cf"):
+    def notice(self, message, color="#b8b9d8"):
         if message:
             if self.log_prefix:
                 self.append_log("\n")
@@ -190,7 +190,7 @@ class Connection(QObject):
         self.operation = (self.executor.submit(session.send, remote_action, payload),
                           action, command, entry)
         if payload:
-            self.notice(f"> {payload}", "#6ccaff")
+            self.notice(f"> {payload}", "#aaa8ff")
         self.update_controls()
 
     def refresh(self):
@@ -206,7 +206,7 @@ class Connection(QObject):
                 self.server_state = ""
                 self.ssh_available = False
             else:
-                self.set_status("Подключено", "#55e5ca")
+                self.set_status("Подключено", "#d0b1fa")
                 if not self.ssh_available:
                     self.window.files.retry_tree()
                 self.ssh_available = True
