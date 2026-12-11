@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from concurrent.futures import Future
 from tempfile import TemporaryDirectory
@@ -11,6 +13,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from mc_client.local_files import LocalFiles
 from mc_client.qt_window import MainWindow
 
 
@@ -168,12 +171,45 @@ class AssistantTest(unittest.TestCase):
                 self.panel.apply_result(result, Event())
                 dispatch.assert_not_called()
                 self.panel.mode.setCurrentIndex(2)
+                self.assertEqual(self.panel.mode.currentText(), "Полный доступ")
                 self.panel.apply_result(result, Event())
-                dispatch.assert_not_called()
-                confirm.assert_called_with("command", "servermsg test", "")
-                self.panel.apply_result(dict(result, argument="players"), Event())
                 dispatch.assert_called_once()
-                self.assertEqual(confirm.call_count, 2)
+                self.panel.apply_result(dict(result, argument="banuser test"), Event())
+                confirm.assert_called_with("command", "banuser test", "")
+                self.panel.web_requests.add(("web_read", "https://example.org"))
+                self.panel.apply_result(dict(result, argument="servermsg after-research"), Event())
+                confirm.assert_called_with("command", "servermsg after-research", "")
+                dispatch.assert_called_once()
+
+    def test_explicit_workshop_request_installs_without_provider(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            server = root / "Zomboid" / "Server"
+            server.mkdir(parents=True)
+            ini = server / "servertest.ini"
+            ini.write_text("WorkshopItems=12345\nMods=Demo\n", encoding="utf-8")
+            cache = root / "cache"
+            source = cache / "12345" / "mods" / "DemoFolder"
+            source.mkdir(parents=True)
+            (source / "mod.info").write_text("id=Demo", encoding="utf-8")
+            self.window.demo = False
+            self.window.files = SimpleNamespace(files=LocalFiles(server))
+            self.addCleanup(setattr, self.window, "files", None)
+            self.panel.settings = QSettings(str(root / "assistant.ini"), QSettings.Format.IniFormat)
+            self.panel.mode.setCurrentIndex(2)
+            self.panel.message.setPlainText("прочитай servertest.ini  и установи моды которые там перечислены на сервер")
+            with patch("mc_client.workshop_install.workshop_locations", return_value=[cache]), patch.object(
+                    self.panel, "ask_provider") as provider, patch.object(self.panel, "confirm_action") as confirm:
+                self.panel.submit()
+                for _ in range(60):
+                    if self.panel.job is None:
+                        break
+                    QTest.qWait(50)
+            self.assertIsNone(self.panel.job)
+            provider.assert_not_called()
+            confirm.assert_not_called()
+            self.assertTrue((server.parent / "mods" / "DemoFolder" / "mod.info").is_file())
+            self.assertIn("Установлены в mods: Demo", self.panel.transcript.toPlainText())
 
     def test_cancel_and_profile_change_discard_provider_results(self):
         for change in (False, True):

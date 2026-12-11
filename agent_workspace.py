@@ -104,14 +104,16 @@ class AgentWorkspaceMixin:
         commands = QPushButton("/")
         commands.setAccessibleName("Команды ассистента")
         menu = QMenu(commands)
-        for command, (_, label) in SLASH.items():
+        labels = {command: label for command, (_, label) in SLASH.items()}
+        labels.update(getattr(self, "extra_commands", {}))
+        for command, label in labels.items():
             action = menu.addAction(f"{command} · {label}")
             action.triggered.connect(lambda _checked=False, cmd=command: self.enter_slash(cmd))
         commands.setMenu(menu)
         row.insertWidget(0, commands)
 
     def enter_slash(self, command):
-        self.message.setPlainText(command + (" " if command == "/backup" else ""))
+        self.message.setPlainText(command + (" " if command in {"/backup", "/install-mods"} else ""))
         self.message.moveCursor(QTextCursor.MoveOperation.End)
         self.message.setFocus()
 

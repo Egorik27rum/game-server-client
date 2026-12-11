@@ -1,6 +1,6 @@
 """Use the workspace's file operations against the selected local server folder."""
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,13 +23,25 @@ class LocalFiles(ServerFiles):
     def config_root(self, sftp):
         return self.root.as_posix()
 
+    def mod_root(self):
+        if self.root.name.casefold() == "server" and self.root.parent.name.casefold() == "zomboid":
+            return self.root.parent
+        return self.root
+
     def mod_manifests(self):
         from .assistant_mods import inspect
 
-        root = self.root
-        if root.name.casefold() == "server" and root.parent.name.casefold() == "zomboid":
-            root = root.parent
+        root = self.mod_root()
         return inspect(LocalFilesystem(root), root.as_posix())
+
+    @contextmanager
+    def open_mods(self):
+        root = self.mod_root()
+        destination = root / "mods"
+        destination.mkdir(exist_ok=True)
+        if destination.is_symlink() or destination.is_junction():
+            raise ValueError("Каталог mods является ссылкой.")
+        yield LocalFilesystem(root), destination.as_posix()
 
     def log_tail(self):
         path = self.root / "server-console.txt"
@@ -77,10 +89,18 @@ class LocalFilesystem:
     def remove(self, path):
         self.path(path).unlink()
 
+    def rmdir(self, path):
+        self.path(path).rmdir()
+
     def rename(self, source, destination):
         source, destination = self.path(source), self.path(destination)
-        os.link(source, destination)
-        source.unlink()
+        if source.is_dir():
+            if destination.exists() or destination.is_symlink():
+                raise FileExistsError(destination)
+            source.rename(destination)
+        else:
+            os.link(source, destination)
+            source.unlink()
 
     def posix_rename(self, source, destination):
         self.path(source).replace(self.path(destination))

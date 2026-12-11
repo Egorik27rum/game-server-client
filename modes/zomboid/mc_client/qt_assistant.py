@@ -16,6 +16,7 @@ from agent_workspace import AgentWorkspaceMixin
 
 from .assistant import CONFIGS, READ, WRITE, ask, file_query, permission, valid_model_id, validate
 from .sftp_files import TextFile
+from .workshop_install import INI_NAME, install, install_request, read_plan
 from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_web, target
 from execution_trace import Transcript
 from .qt_assistant_skills import SkillSelection
@@ -35,6 +36,7 @@ class AssistantInput(QPlainTextEdit):
 
 class Assistant(AgentWorkspaceMixin, QWidget):
     configs = CONFIGS
+    extra_commands = {"/install-mods": "Установить Workshop-моды из INI"}
     text_file = TextFile
     new_flag = staticmethod(Event)
 
@@ -53,6 +55,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.download_path = None
         self.history = []
         self.web_requests = set()
+        self.dispatched_writes = set()
+        self.turn_request = ""
         self.snapshots = {}
         self.scope = None
         self.job = None
@@ -85,7 +89,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         controls = QHBoxLayout()
         self.mode = QComboBox()
         for name, value in (("С подтверждением", "confirm"), ("Только чтение", "read-only"),
-                            ("Авто для безопасных", "full")):
+                            ("Полный доступ", "full")):
             self.mode.addItem(name, value)
         controls.addWidget(self.mode)
         controls.addStretch()
@@ -300,6 +304,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.job[1].set()
         self.history.clear()
         self.web_requests.clear()
+        self.dispatched_writes.clear()
+        self.turn_request = ""
         self.snapshots.clear()
         self.transcript.clear()
         self.trace = None
@@ -337,6 +343,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.thread is None:
             self.new_thread()
         self.web_requests.clear()
+        self.dispatched_writes.clear()
+        self.turn_request = message.replace(self.key, "[скрыто]") if self.key else message
         self.steps = 0
         self.post("user", message)
         self.message.clear()
@@ -348,6 +356,13 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.window.demo:
             self.post("tool", "Демонстрационный профиль. Используйте команды и пример diff.")
             return
+        filename = install_request(message)
+        if filename is not None:
+            self.prepare_workshop_install(filename, flag)
+            return
+        if message.lower().split()[0] == "/install-mods":
+            self.post("tool", "Укажите INI сервера, например /install-mods servertest.ini.")
+            return
         if self.context:
             label, body = self.context
             if self.key:
@@ -355,6 +370,41 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.history.append({"role": "tool", "content": f"Прикреплённый контекст {label}:\n{body}"})
             self.clear_context()
         self.ask_provider(flag)
+
+    def prepare_workshop_install(self, filename, flag):
+        if not INI_NAME.fullmatch(filename):
+            self.post("tool", "Укажите INI сервера.")
+            return
+        if self.mode.currentData() == "read-only":
+            self.post("tool", "Для установки модов выберите «С подтверждением» или «Полный доступ».")
+            return
+        files = self.scope[2]
+        if files is None:
+            self.post("tool", "Подключите файловый профиль Project Zomboid.")
+            return
+        self.start_operation("Проверка списка модов", "file", command=f"read {filename}")
+        self.set_job(self.executor.submit(read_plan, files, filename), flag, "workshop-plan")
+
+    def start_workshop_install(self, plan, flag):
+        items = ", ".join(plan.packages) or "—"
+        details = f"{plan.filename}\nWorkshopItems: {items}\nОтсутствуют: {', '.join(plan.missing) or '—'}"
+        self.finish_operation("done", details)
+        if not plan.missing:
+            self.pending_reply = "Все Mod ID из INI уже найдены в каталоге сервера mods."
+            return
+        mode = self.mode.currentData()
+        if mode == "read-only":
+            self.post("tool", "Установка недоступна в режиме «Только чтение».")
+            return
+        scope = self.scope
+        if mode == "confirm" and not self.confirm_action("Установить моды", plan.filename, details):
+            self.post("tool", "Установка отменена.")
+            return
+        if scope != self.current_scope() or flag.is_set() or not self.isVisible() or mode != self.mode.currentData():
+            self.post("tool", "Профиль или режим доступа изменился. Повторите запрос.")
+            return
+        self.start_operation("Установка Workshop-модов", "file", command=f"install-mods {plan.filename}")
+        self.set_job(self.executor.submit(install, scope[2], plan, flag), flag, "workshop-install")
 
     def ask_provider(self, flag):
         if flag.is_set() or self.scope != self.current_scope() or not self.isVisible():
@@ -366,7 +416,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         provider = self.provider.currentData()
         skills = self.skills.instructions()
         self.start_operation("Рассуждение", "request", environment=self.provider.currentText())
-        history = self.history.copy()
+        history = self.history[-10:]
+        if self.turn_request and not any(item["role"] == "user" and item["content"] == self.turn_request
+                                         for item in history):
+            history.insert(0, {"role": "user", "content": self.turn_request})
         if len(self.web_requests) >= 5:
             history.append({"role": "tool", "content": "Web budget exhausted. Answer from available sources."})
         progress = SimpleQueue()
@@ -439,6 +492,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         try:
             result = future.result()
         except ValueError as error:
+            if kind.startswith("workshop-"):
+                self.finish_operation("error", str(error))
+                self.pending_reply = str(error)
+                return
             self.finish_operation("error", "Операция завершилась ошибкой.")
             if kind == "download":
                 self.download_path = None
@@ -454,6 +511,11 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             return
         except Exception as error:
             detail = "Операция завершилась ошибкой."
+            if kind.startswith("workshop-"):
+                detail = "Не удалось получить файлы проекта или передать моды. Проверьте файловое подключение и доступ к каталогу mods."
+                self.finish_operation("error", detail)
+                self.pending_reply = detail
+                return
             if kind.startswith("remote") and isinstance(error, RuntimeError):
                 detail = str(error)
             self.finish_operation("error", detail)
@@ -485,7 +547,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             if result["action"] != "none" and result["reply"].strip():
                 detail += f"\nПояснение к действию: {result['reply']}"
             self.finish_operation("done", detail)
-            if result["reply"].strip():
+            if result["action"] in {"none", "save"} and result["reply"].strip():
                 self.pending_reply = result["reply"]
             self.apply_result(result, flag, continue_provider=True)
         elif kind in {"patch", "rollback"}:
@@ -497,6 +559,11 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             outcome = f"Правка применена. Резервная копия · {backup}" if backup else "Правка откачена."
             self.finish_operation("done", outcome)
             self.post("tool", outcome)
+        elif kind == "workshop-plan":
+            self.start_workshop_install(result, flag)
+        elif kind == "workshop-install":
+            self.finish_operation("done", result)
+            self.pending_reply = result
         elif kind == "backup":
             self.finish_operation("done", f"Создана копия · {result}")
             self.post("tool", f"Создана копия · {result}")
@@ -522,14 +589,18 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         except ValueError as error:
             self.post("tool", str(error))
             return
-        decision = permission("read-only" if self.web_requests else mode, action)
-        safe = "players" if "servertest.ini" in self.configs else "list"
-        if mode == "full" and action in WRITE and decision != "deny":
-            decision = "allow" if action == "command" and argument == safe else "confirm"
+        decision = permission(mode, action)
+        destructive = action in {"stop", "restart"} or (
+            action == "command" and argument.partition(" ")[0] in {"quit", "kickuser", "banuser"})
+        if decision == "allow" and action in WRITE and (destructive or self.web_requests):
+            decision = "confirm"
         if decision == "deny":
             self.post("tool", "Действие заблокировано правилами доступа.")
             return
         scope = self.scope
+        if action in WRITE and (action, argument) in self.dispatched_writes:
+            self.post("tool", "Это действие уже выполнено в текущем запросе.")
+            return
         if action == "save":
             self.stage_change(argument, content)
             return
@@ -574,7 +645,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         labels = {"status": "Состояние сервера", "logs": "Журнал Project Zomboid", "read": "Чтение файла",
                   "list": "Список файлов", "save": "Сохранение файла", "command": f"/{argument.split(' ', 1)[0]}" if action == "command" else "Команда Project Zomboid",
                   "start": "Запуск сервера", "stop": "Остановка сервера", "restart": "Перезапуск сервера"}
-        kind = "follow" if continue_provider and action in READ else "tool"
+        kind = "follow" if continue_provider else "tool"
         if action in {"search", "mods", "logfile"} and files is not None:
             self.start_operation({"search": "Поиск по конфигам", "mods": "Инвентаризация модов",
                                   "logfile": "Чтение журнала"}[action], "file",
@@ -595,6 +666,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         elif session is not None and action in {"status", "command", "start", "stop", "restart"}:
             self.start_operation("Команда сервера" if action == "command" else labels[action], "console",
                                  command=argument if action == "command" else action)
+            if action in WRITE:
+                self.dispatched_writes.add((action, argument))
             self.set_job(self.executor.submit(self.remote_action, session, action, argument),
                          flag, "remote-follow" if kind == "follow" else "remote")
         elif connection is not None and session is None and hasattr(connection, "process") and action in {
@@ -612,9 +685,13 @@ class Assistant(AgentWorkspaceMixin, QWidget):
                 if button and button.isEnabled():
                     self.start_operation("Команда сервера" if action == "command" else labels[action],
                                          "console", command=argument if action == "command" else action)
+                    if action in WRITE:
+                        self.dispatched_writes.add((action, argument))
                     connection.run(action, argument)
                     self.finish_operation("done", "Запрос передан локальному серверу.")
                     self.post("tool", "Запрос передан локальному серверу.")
+                    if continue_provider:
+                        self.ask_provider(flag)
                 else:
                     self.post("tool", "Действие недоступно в текущем состоянии сервера.")
         else:

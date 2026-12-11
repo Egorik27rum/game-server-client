@@ -217,11 +217,15 @@ class AssistantTest(unittest.TestCase):
                 self.panel.apply_result(result, Event())
                 dispatch.assert_not_called()
                 self.panel.mode.setCurrentIndex(2)
+                self.assertEqual(self.panel.mode.currentText(), "Полный доступ")
                 self.panel.apply_result(result, Event())
-                dispatch.assert_not_called()
-                self.panel.apply_result(dict(action="command", argument="list", text=""), Event())
                 dispatch.assert_called_once()
-                self.assertEqual(confirm.call_count, 2)
+                self.panel.apply_result(dict(result, argument="ban test"), Event())
+                confirm.assert_called_with("command", "ban test", "")
+                self.panel.web_requests.add(("web_read", "https://example.org"))
+                self.panel.apply_result(dict(result, argument="say after-research"), Event())
+                confirm.assert_called_with("command", "say after-research", "")
+                dispatch.assert_called_once()
 
     def test_cancel_and_profile_change_discard_provider_results(self):
         for change in (False, True):

@@ -397,3 +397,20 @@ class ServerFiles:
         with self.open_files() as sftp:
             config = self.remote_path(sftp, "", directory=True)
             return inspect(sftp, posixpath.dirname(config))
+
+    @contextmanager
+    def open_mods(self):
+        with self.open_files(timeout_seconds=1200) as sftp:
+            config = self.remote_path(sftp, "", directory=True)
+            root = posixpath.dirname(config)
+            if not stat.S_ISDIR(sftp.lstat(root).st_mode or 0):
+                raise ValueError("Каталог Zomboid недоступен или является ссылкой.")
+            destination = posixpath.join(root, "mods")
+            try:
+                attrs = sftp.lstat(destination)
+            except FileNotFoundError:
+                sftp.mkdir(destination)
+            else:
+                if not stat.S_ISDIR(attrs.st_mode or 0):
+                    raise ValueError("Каталог mods недоступен или является ссылкой.")
+            yield sftp, destination

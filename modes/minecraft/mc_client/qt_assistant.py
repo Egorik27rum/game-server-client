@@ -53,6 +53,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.download_path = None
         self.history = []
         self.web_requests = set()
+        self.dispatched_writes = set()
+        self.turn_request = ""
         self.snapshots = {}
         self.scope = None
         self.job = None
@@ -85,7 +87,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         controls = QHBoxLayout()
         self.mode = QComboBox()
         for name, value in (("С подтверждением", "confirm"), ("Только чтение", "read-only"),
-                            ("Авто для безопасных", "full")):
+                            ("Полный доступ", "full")):
             self.mode.addItem(name, value)
         controls.addWidget(self.mode)
         controls.addStretch()
@@ -300,6 +302,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.job[1].set()
         self.history.clear()
         self.web_requests.clear()
+        self.dispatched_writes.clear()
+        self.turn_request = ""
         self.snapshots.clear()
         self.transcript.clear()
         self.trace = None
@@ -337,6 +341,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.thread is None:
             self.new_thread()
         self.web_requests.clear()
+        self.dispatched_writes.clear()
+        self.turn_request = message.replace(self.key, "[скрыто]") if self.key else message
         self.steps = 0
         self.post("user", message)
         self.message.clear()
@@ -366,7 +372,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         provider = self.provider.currentData()
         skills = self.skills.instructions()
         self.start_operation("Рассуждение", "request", environment=self.provider.currentText())
-        history = self.history.copy()
+        history = self.history[-10:]
+        if self.turn_request and not any(item["role"] == "user" and item["content"] == self.turn_request
+                                         for item in history):
+            history.insert(0, {"role": "user", "content": self.turn_request})
         if len(self.web_requests) >= 5:
             history.append({"role": "tool", "content": "Web budget exhausted. Answer from available sources."})
         progress = SimpleQueue()
@@ -485,7 +494,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             if result["action"] != "none" and result["reply"].strip():
                 detail += f"\nПояснение к действию: {result['reply']}"
             self.finish_operation("done", detail)
-            if result["reply"].strip():
+            if result["action"] in {"none", "save"} and result["reply"].strip():
                 self.pending_reply = result["reply"]
             self.apply_result(result, flag, continue_provider=True)
         elif kind in {"patch", "rollback"}:
@@ -522,14 +531,18 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         except ValueError as error:
             self.post("tool", str(error))
             return
-        decision = permission("read-only" if self.web_requests else mode, action)
-        safe = "players" if "servertest.ini" in self.configs else "list"
-        if mode == "full" and action in WRITE and decision != "deny":
-            decision = "allow" if action == "command" and argument == safe else "confirm"
+        decision = permission(mode, action)
+        destructive = action in {"stop", "restart"} or (
+            action == "command" and argument.partition(" ")[0] in {"kick", "ban", "pardon", "whitelist"})
+        if decision == "allow" and action in WRITE and (destructive or self.web_requests):
+            decision = "confirm"
         if decision == "deny":
             self.post("tool", "Действие заблокировано правилами доступа.")
             return
         scope = self.scope
+        if action in WRITE and (action, argument) in self.dispatched_writes:
+            self.post("tool", "Это действие уже выполнено в текущем запросе.")
+            return
         if action == "save":
             self.stage_change(argument, content)
             return
@@ -574,7 +587,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         labels = {"status": "Состояние сервера", "logs": "Журнал Minecraft", "read": "Чтение файла",
                   "list": "Список файлов", "save": "Сохранение файла", "command": f"/{argument.split(' ', 1)[0]}" if action == "command" else "Команда Minecraft",
                   "start": "Запуск сервера", "stop": "Остановка сервера", "restart": "Перезапуск сервера"}
-        kind = "follow" if continue_provider and action in READ else "tool"
+        kind = "follow" if continue_provider else "tool"
         if action in {"search", "mods", "logfile"} and files is not None:
             self.start_operation({"search": "Поиск по конфигам", "mods": "Инвентаризация модов",
                                   "logfile": "Чтение журнала"}[action], "file",
@@ -595,6 +608,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         elif session is not None and action in {"status", "command", "start", "stop", "restart"}:
             self.start_operation("Команда сервера" if action == "command" else labels[action], "console",
                                  command=argument if action == "command" else action)
+            if action in WRITE:
+                self.dispatched_writes.add((action, argument))
             self.set_job(self.executor.submit(self.remote_action, session, action, argument),
                          flag, "remote-follow" if kind == "follow" else "remote")
         elif connection is not None and session is None and hasattr(connection, "process") and action in {
@@ -612,9 +627,13 @@ class Assistant(AgentWorkspaceMixin, QWidget):
                 if button and button.isEnabled():
                     self.start_operation("Команда сервера" if action == "command" else labels[action],
                                          "console", command=argument if action == "command" else action)
+                    if action in WRITE:
+                        self.dispatched_writes.add((action, argument))
                     connection.run(action, argument)
                     self.finish_operation("done", "Запрос передан локальному серверу.")
                     self.post("tool", "Запрос передан локальному серверу.")
+                    if continue_provider:
+                        self.ask_provider(flag)
                 else:
                     self.post("tool", "Действие недоступно в текущем состоянии сервера.")
         else:
