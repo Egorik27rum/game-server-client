@@ -19,7 +19,7 @@ from .qt_search import TextSearch
 from .qt_style import STYLE
 from game_picker import switch_game
 
-from .qt_updates import UpdateCheck
+from qt_updates import UpdateCheck
 
 
 def panel(name, layout_type, margins=(0, 0, 0, 0), spacing=0):
@@ -234,7 +234,6 @@ class MainWindow(QMainWindow):
         self.update_button.setAccessibleName("Проверить обновления")
         self.update_button.setToolTip("Проверить обновления")
         self.update_check = UpdateCheck(self, self.update_button)
-        self.update_button.hide()
         row.addWidget(self.update_button)
         self.connection_button = button("Подключить")
         row.addWidget(self.connection_button)

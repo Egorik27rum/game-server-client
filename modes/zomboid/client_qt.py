@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .mc_client.settings import load_host, settings_path
-from .mc_client.updates import clear_downloads, installed_client
+from updates import clear_downloads, installed_client
 
 
 def main():
