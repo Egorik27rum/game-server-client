@@ -11,7 +11,23 @@
 
 ## Скачать
 
-В [последнем стабильном выпуске](https://github.com/Egorik27rum/game-server-client/releases/latest) скачайте **GameServerClient-Setup-x64.exe** для Windows 10/11 x64. Установщик для текущего пользователя включает Python, Qt и OpenSSH.
+Откройте [последний стабильный выпуск](https://github.com/Egorik27rum/game-server-client/releases/latest) и выберите файл из раздела **Assets**.
+
+| Система | Файл | Как запустить |
+| --- | --- | --- |
+| Windows 10/11 x64 | `GameServerClient-Setup-x64.exe` | Запустите Setup. Установщик включает Python, Qt и OpenSSH. |
+| Linux x86-64 · AppImage | `GameServerClient-x86_64.AppImage` | Выполните `chmod +x GameServerClient-x86_64.AppImage`, затем `./GameServerClient-x86_64.AppImage`. |
+| Linux x86-64 · Flatpak | `GameServerClient-x86_64.flatpak` | Подключите Flathub для среды Freedesktop 25.08 и выполните `flatpak install --user ./GameServerClient-x86_64.flatpak`. |
+
+<details>
+<summary>Зависимости и запуск на Linux</summary>
+
+- Если FUSE недоступен, запустите AppImage командой `./GameServerClient-x86_64.AppImage --appimage-extract-and-run`.
+- Для Flatpak при необходимости подключите Flathub командой `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`. После установки используйте ярлык или команду `flatpak run io.github.Egorik27rum.GameServerClient`.
+- Для SSH нужен OpenSSH на основной системе, для локального NeoForge — Java 21. Flatpak запускает эти инструменты через `flatpak-spawn --host` и использует доступ к файлам хоста для профилей, ключей SSH и локального сервера.
+- Клиент использует X11 или XWayland. В SteamOS открывайте его в режиме рабочего стола.
+
+</details>
 
 ## Первый запуск
 
@@ -82,7 +98,7 @@
 
 ## Обновление
 
-В верхней панели любой игры нажмите **«Проверить обновления»**. Клиент проверяет [стабильный выпуск Game Server Client](https://github.com/Egorik27rum/game-server-client/releases/latest), сверяет SHA-256 установщика и предлагает установить обновление. Для перехода с версии 0.2.0 скачайте новый Setup вручную. Настройки игр сохраняются при переустановке.
+В верхней панели любой игры нажмите **«Проверить обновления»**. Клиент проверяет [стабильный выпуск Game Server Client](https://github.com/Egorik27rum/game-server-client/releases/latest) и сверяет SHA-256 файла для текущего формата. На Windows запускается Setup. На Linux клиент заменяет AppImage или обновляет пользовательскую установку Flatpak. После обновления на Linux перезапустите приложение. Для обновления Windows-версии 0.2.0 скачайте Setup вручную. Профили обеих игр сохраняются.
 
 <details>
 <summary>Деморежим, запуск из исходников и сборка</summary>
@@ -101,6 +117,6 @@ python -m pip install -r modes/zomboid/requirements-qt.txt
 python game_server_client.py
 ```
 
-Для сборки установите PyInstaller и запустите `build.ps1` с путями к `ISCC.exe` и распакованному OpenSSH-Win64. Исходные режимы находятся в `modes/minecraft` и `modes/zomboid`.
+Для Windows установите PyInstaller и запустите `build.ps1` с путями к `ISCC.exe` и распакованному OpenSSH-Win64. Linux-сборки создаёт [GitHub Actions](.github/workflows/linux.yml) с помощью [скрипта упаковки](packaging/build-linux-formats.sh). Исходные режимы находятся в `modes/minecraft` и `modes/zomboid`.
 
 </details>

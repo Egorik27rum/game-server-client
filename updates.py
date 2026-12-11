@@ -1,7 +1,8 @@
-"""Check the official stable Windows release and verify its installer."""
+"""Check stable Game Server Client releases and verify update downloads."""
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -11,6 +12,8 @@ from urllib.request import Request, urlopen
 
 REPOSITORY = "Egorik27rum/game-server-client"
 ASSET = "GameServerClient-Setup-x64.exe"
+APPIMAGE = "GameServerClient-x86_64.AppImage"
+FLATPAK = "GameServerClient-x86_64.flatpak"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 
 
@@ -60,6 +63,37 @@ def clear_downloads():
             path.unlink()
         except OSError:
             pass
+
+
+def linux_version():
+    try:
+        version = Path(__file__).with_name("release-version.txt").read_text(encoding="utf-8").strip()
+        version_tuple(version)
+        return version
+    except (OSError, ValueError):
+        return None
+
+
+def install_flatpak_update(url, expected, size):
+    cache = Path(os.environ["XDG_CACHE_HOME"])
+    with tempfile.TemporaryDirectory(prefix="pz-client-update-", dir=cache) as directory:
+        bundle = download_setup(url, expected, size, directory=Path(directory), suffix=".flatpak")
+        result = subprocess.run(
+            ["flatpak-spawn", "--host", "flatpak", "install", "--user", "--or-update",
+             "--noninteractive", "--bundle", str(bundle)],
+            capture_output=True, text=True,
+        )
+        if result.returncode:
+            raise OSError(result.stderr.strip() or "Flatpak не смог установить обновление.")
+
+
+def replace_appimage(path, url, expected, size):
+    pending = download_setup(url, expected, size, directory=path.parent, suffix=".AppImage")
+    try:
+        pending.chmod(path.stat().st_mode & 0o777)
+        os.replace(pending, path)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def download_setup(url, expected, size, *, directory=None, suffix=".exe"):

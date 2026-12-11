@@ -1,5 +1,7 @@
 """Qt controls for the Windows installer update."""
 
+import os
+from pathlib import Path
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -8,7 +10,10 @@ from PySide6.QtCore import QObject, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox
 
-from updates import REPOSITORY, download_setup, installed_client, latest_release
+from updates import (
+    APPIMAGE, FLATPAK, REPOSITORY, download_setup, installed_client,
+    install_flatpak_update, latest_release, linux_version, replace_appimage,
+)
 
 
 class UpdateCheck(QObject):
@@ -31,7 +36,15 @@ class UpdateCheck(QObject):
 
     def check(self):
         if sys.platform.startswith("linux"):
-            QDesktopServices.openUrl(QUrl(f"https://github.com/{REPOSITORY}/releases/latest"))
+            current = linux_version()
+            image = os.environ.get("APPIMAGE")
+            if current and image:
+                self.submit(latest_release, current, APPIMAGE,
+                            done=lambda release: self.offer_linux(release, Path(image)))
+            elif current and Path("/.flatpak-info").is_file():
+                self.submit(latest_release, current, FLATPAK, done=self.offer_linux)
+            else:
+                QDesktopServices.openUrl(QUrl(f"https://github.com/{REPOSITORY}/releases/latest"))
             return
         installation = installed_client()
         if installation is None:
@@ -51,6 +64,22 @@ class UpdateCheck(QObject):
             done(future.result())
         except (OSError, ValueError, KeyError) as error:
             QMessageBox.warning(self.window, "РћР±РЅРѕРІР»РµРЅРёРµ", str(error))
+
+    def offer_linux(self, release, image=None):
+        if release is None:
+            QMessageBox.information(self.window, "Обновление", "Установлена актуальная версия.")
+            return
+        tag, url, digest, size = release
+        if QMessageBox.question(self.window, "Обновление", f"Скачать и установить {tag}?") != QMessageBox.StandardButton.Yes:
+            return
+
+        def done(_):
+            QMessageBox.information(self.window, "Обновление", "Обновление установлено. Перезапустите клиент.")
+
+        if image is None:
+            self.submit(install_flatpak_update, url, digest, size, done=done)
+        else:
+            self.submit(replace_appimage, image, url, digest, size, done=done)
 
     def offer(self, directory, release):
         if release is None:

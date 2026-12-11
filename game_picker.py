@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,14 +43,14 @@ def switch_game(window, current, stylesheet):
     if game is None or not window.can_close():
         return
 
-    command = [sys.executable]
+    command = [os.environ.get("APPIMAGE") or sys.executable]
     if not getattr(sys, "frozen", False):
         command.append(str(Path(__file__).with_name("game_server_client.py")))
     command.extend(("--game", game))
     if window.demo:
         command.append("--demo")
     try:
-        subprocess.Popen(command)
+        subprocess.Popen(command, env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
     except OSError as error:
         QMessageBox.warning(window, "Выбор игры", str(error))
         return

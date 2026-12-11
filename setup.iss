@@ -1,7 +1,7 @@
 [Setup]
 AppId=Egorik27rum.GameServerClient
 AppName=Game Server Client
-AppVersion=0.2.1
+AppVersion=0.2.2
 DefaultDirName={localappdata}\Programs\Game Server Client
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
