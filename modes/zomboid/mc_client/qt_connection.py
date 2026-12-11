@@ -192,7 +192,7 @@ class Connection(QObject):
             return
         if action in ("stop", "restart"):
             prompt = "Остановить сервер?" if action == "stop" else "Перезапустить сервер?"
-            answer = QMessageBox.question(self.window, "RealmDesk · Project Zomboid", prompt,
+            answer = QMessageBox.question(self.window, "ServerDeck · Project Zomboid", prompt,
                                           defaultButton=QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes or session is not self.session:
                 return

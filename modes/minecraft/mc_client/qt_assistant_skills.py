@@ -1,4 +1,4 @@
-"""Manage the instructions RealmDesk sends with Minecraft assistant prompts."""
+"""Manage the instructions ServerDeck sends with Minecraft assistant prompts."""
 
 import json
 from pathlib import Path

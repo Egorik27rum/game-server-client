@@ -126,7 +126,7 @@ class MainWindow(QMainWindow):
         self.quick_commands = None
         self.quick_available = demo
         self._console_height = 220
-        self.setWindowTitle("RealmDesk · Minecraft")
+        self.setWindowTitle("ServerDeck · Minecraft")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setMinimumSize(720, 440)
         self.resize(1440, 860)
@@ -166,7 +166,6 @@ class MainWindow(QMainWindow):
         self.assistant.setMinimumHeight(520)
         self.assistant.transcript.setMinimumHeight(72)
         self.assistant.diff_view.setMinimumHeight(88)
-        self.assistant.activity.tree.setMinimumHeight(56)
         self.assistant_scroll = workspace_scroll(self.assistant)
         self.workspace_splitter.addWidget(self.assistant_scroll)
         self.workspace_splitter.splitterMoved.connect(lambda *_: self.apply_width(self.width()))
@@ -254,7 +253,7 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(12, 0, 8, 0)
         row.setSpacing(8)
         widget.setFixedHeight(36)
-        row.addWidget(label("RealmDesk · Minecraft", name="title"))
+        row.addWidget(label("ServerDeck · Minecraft", name="title"))
         row.addStretch()
         self.ssh_status = label("")
         row.addWidget(self.ssh_status)

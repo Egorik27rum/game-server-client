@@ -17,7 +17,7 @@ from agent_workspace import AgentWorkspaceMixin
 from .assistant import CONFIGS, READ, WRITE, ask, file_query, permission, valid_model_id, validate
 from .sftp_files import TextFile
 from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_web, target
-from .qt_assistant_activity import AssistantActivity
+from execution_trace import Transcript
 from .qt_assistant_skills import SkillSelection
 from .qt_editor import paint_background_dots
 
@@ -95,13 +95,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         layout.addLayout(controls)
         layout = self.setup_workspace(layout)
         self.update_model_label()
-        self.transcript = QPlainTextEdit(readOnly=True)
-        self.transcript.setObjectName("assistantTranscript")
-        self.transcript.setMaximumBlockCount(1200)
+        self.transcript = Transcript()
         layout.addWidget(self.transcript, 1)
-        self.activity = AssistantActivity()
         self.operation = None
-        layout.addWidget(self.activity)
         self.setup_review(layout)
         composer = QWidget()
         composer.setObjectName("assistantComposer")
@@ -128,34 +124,6 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         group.addLayout(bottom)
         layout.addWidget(composer)
 
-    def start_operation(self, name, category):
-        self.operation = self.activity.begin(name, category)
-
-    def finish_operation(self, state, detail):
-        if self.operation is not None:
-            self.activity.finish(self.operation, state, detail)
-            self.operation = None
-
-    @staticmethod
-    def output_detail(output):
-        # Only known server output shapes are copied into activity. Command
-        # echoes, arbitrary config/log text, URLs and provider internals can
-        # contain secrets in formats no generic scrubber can recognize.
-        statuses = {"running", "stopped", "Running", "NotRunning", "Starting"}
-        if output == "command sent":
-            return "command sent"
-        if output in statuses:
-            return f"Состояние Minecraft · {output}"
-        safe = []
-        for line in output.splitlines():
-            if re.fullmatch(r"(?:online-mode|pvp|white-list|enable-command-block)=(?:true|false)", line):
-                safe.append(line)
-            elif re.fullmatch(r"(?:max-players|view-distance|simulation-distance)=[0-9]{1,3}", line):
-                safe.append(line)
-            if len(safe) == 6:
-                break
-        return "\n".join(safe + [f"Получено символов · {len(output)}"])
-
     def user_web_url(self, url):
         for item in reversed(self.history):
             if item["role"] == "user":
@@ -169,15 +137,15 @@ class Assistant(AgentWorkspaceMixin, QWidget):
                 or permission(self.mode.currentData(), "web_download") == "deny"):
             return
         self.download_path = Path(path)
-        self.start_operation("Скачивание", "file")
+        self.start_operation("Скачивание", "web", command="download HTTPS")
         self.set_job(self.executor.submit(fetch, url, DOWNLOAD_LIMIT, flag), flag, "download")
 
     def start_web_read(self, url, flag):
-        self.start_operation("Чтение публичной страницы", "web")
+        self.start_operation("Чтение публичной страницы", "web", command="read HTTPS")
         self.set_job(self.executor.submit(read_page, url, flag), flag, "web")
 
     def start_web_search(self, query, flag):
-        self.start_operation("Поиск в интернете", "web")
+        self.start_operation("Поиск в интернете", "web", command="search")
         self.set_job(self.executor.submit(search_web, query, flag), flag, "search")
 
     def complete_download(self, data):
@@ -334,7 +302,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.web_requests.clear()
         self.snapshots.clear()
         self.transcript.clear()
-        self.activity.clear()
+        self.trace = None
+        self.pending_reply = ""
         self.operation = None
         self.download_path = None
         self.change = None
@@ -350,7 +319,11 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         visible = content if preview is None else preview
         if self.key:
             visible = visible.replace(self.key, "[скрыто]")
-        self.transcript.appendPlainText(f"{title} · {visible}")
+        if role == "tool" and self.trace is not None:
+            if preview is None:
+                self.trace.add_status(visible)
+            return
+        self.transcript.append(f"{title} · {visible}", role)
         self.record_message(role, visible)
 
     def submit(self):
@@ -369,6 +342,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.message.clear()
         flag = Event()
         if self.slash(message, flag):
+            if not self.job:
+                self.finish_turn()
             return
         if self.window.demo:
             self.post("tool", "Демонстрационный профиль. Используйте команды и пример diff.")
@@ -390,7 +365,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.steps += 1
         provider = self.provider.currentData()
         skills = self.skills.instructions()
-        self.start_operation("Запрос к провайдеру", "request")
+        self.start_operation("Рассуждение", "request", environment=self.provider.currentText())
         history = self.history.copy()
         if len(self.web_requests) >= 5:
             history.append({"role": "tool", "content": "Web budget exhausted. Answer from available sources."})
@@ -422,7 +397,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             future.cancel()
             self.download_path = None
             self.finish_operation("cancelled", "Отменено пользователем.")
+            self.pending_reply = ""
             self.post("tool", "Запрос отменён.")
+            self.finish_turn()
 
     def poll(self):
         if self.scope != self.current_scope():
@@ -434,7 +411,13 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.job and self.job[2] == "provider" and not self.job[1].is_set():
             try:
                 while True:
-                    self.activity.summary(self.progress.get_nowait())
+                    stage = self.progress.get_nowait()
+                    if len(self.progress_states) < 12:
+                        self.progress_states.append(stage)
+                    if self.operation is not None:
+                        self.operation.finish("running", "\n".join(self.progress_states))
+                    if self.trace is not None:
+                        self.trace.set_title(f"◌  {stage}")
             except Empty:
                 pass
         if not self.job or not self.job[0].done():
@@ -446,6 +429,13 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.cancel.setEnabled(False)
         if flag.is_set():
             return
+        try:
+            self.complete_job(future, flag, kind)
+        finally:
+            if self.job is None:
+                self.finish_turn()
+
+    def complete_job(self, future, flag, kind):
         try:
             result = future.result()
         except ValueError as error:
@@ -462,8 +452,11 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             else:
                 self.post("tool", str(error))
             return
-        except Exception:
-            self.finish_operation("error", "Операция завершилась ошибкой.")
+        except Exception as error:
+            detail = "Операция завершилась ошибкой."
+            if kind.startswith("remote") and isinstance(error, RuntimeError):
+                detail = str(error)
+            self.finish_operation("error", detail)
             if kind in {"web", "search", "download"}:
                 self.download_path = None
                 self.post("tool", "Не удалось получить публичный HTTPS-ответ.")
@@ -478,19 +471,22 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             return
         if kind == "web":
             host, body = result
-            self.finish_operation("done", f"Получено символов · {len(body)}")
+            self.finish_operation("done", body)
             self.post("tool", f"Публичный источник {host}\n{body}", preview=f"Прочитан источник {host}.")
             self.ask_provider(flag)
         elif kind == "search":
-            self.finish_operation("done", "Поиск завершён.")
+            self.finish_operation("done", result)
             self.post("tool", result, preview="Результаты поиска получены.")
             self.ask_provider(flag)
         elif kind == "download":
             self.complete_download(result[2])
         elif kind == "provider":
-            self.finish_operation("done", f"Ответ получен · {len(result['reply'])} символов")
+            detail = f"Ответ получен · {len(result['reply'])} символов"
+            if result["action"] != "none" and result["reply"].strip():
+                detail += f"\nПояснение к действию: {result['reply']}"
+            self.finish_operation("done", detail)
             if result["reply"].strip():
-                self.post("assistant", result["reply"])
+                self.pending_reply = result["reply"]
             self.apply_result(result, flag, continue_provider=True)
         elif kind in {"patch", "rollback"}:
             snapshot, backup = result
@@ -508,9 +504,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             argument, snapshot, output = result
             if snapshot is not None:
                 self.snapshots[argument] = snapshot
-            self.finish_operation("done", self.output_detail(output))
-            self.post("tool", output, preview=f"Конфигурация прочитана · {argument}" if snapshot else None)
-            if kind == "follow":
+            self.finish_operation("done", output or "Пустой вывод.")
+            self.post("tool", output[-12000:], preview="Результат записан в карточку действия.")
+            if kind in {"follow", "remote-follow"}:
                 self.ask_provider(flag)
 
     def apply_result(self, result, flag, *, continue_provider=False):
@@ -531,7 +527,6 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if mode == "full" and action in WRITE and decision != "deny":
             decision = "allow" if action == "command" and argument == safe else "confirm"
         if decision == "deny":
-            self.activity.summary("Действие заблокировано правилами доступа.")
             self.post("tool", "Действие заблокировано правилами доступа.")
             return
         scope = self.scope
@@ -539,9 +534,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.stage_change(argument, content)
             return
         if decision == "confirm":
-            self.activity.summary("Ожидание подтверждения")
+            if self.trace is not None:
+                self.trace.set_title("◌  Ожидание подтверждения")
+                self.trace.add_status("◌ Ожидание подтверждения")
             if not self.confirm_action(action, argument, content):
-                self.activity.summary("Действие отклонено")
                 self.post("tool", "Пользователь отклонил действие.")
                 return
         if (scope != self.current_scope() or flag.is_set() or not self.isVisible()
@@ -581,47 +577,47 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         kind = "follow" if continue_provider and action in READ else "tool"
         if action in {"search", "mods", "logfile"} and files is not None:
             self.start_operation({"search": "Поиск по конфигам", "mods": "Инвентаризация модов",
-                                  "logfile": "Чтение журнала"}[action], "file")
+                                  "logfile": "Чтение журнала"}[action], "file",
+                                 command=f"{action} {argument}".strip())
             self.set_job(self.executor.submit(self.query_files, files, action, argument), flag, kind)
         elif action == "logs" and (session is not None or files is not None or self.window.demo):
             self.start_operation(labels[action], "console")
             output = self.window.output.toPlainText()[-12000:]
-            self.finish_operation("done", self.output_detail(output))
-            self.post("tool", output, preview=f"Журнал прочитан · {len(output)} символов"
-                      if continue_provider else None)
+            self.finish_operation("done", output or "Журнал пуст.")
+            self.post("tool", output, preview="Журнал прочитан.")
             if continue_provider:
                 self.ask_provider(flag)
         elif action in {"read", "list"} and files is not None:
-            self.start_operation(labels[action], "file")
+            self.start_operation(labels[action], "file", command=f"{action} {argument}".strip())
             snapshot = self.snapshots.get(argument)
             self.set_job(self.executor.submit(self.file_action, files, action, argument, content,
                                               snapshot), flag, kind)
         elif session is not None and action in {"status", "command", "start", "stop", "restart"}:
-            self.start_operation(labels[action], "console")
+            self.start_operation("Команда сервера" if action == "command" else labels[action], "console",
+                                 command=argument if action == "command" else action)
             self.set_job(self.executor.submit(self.remote_action, session, action, argument),
-                         flag, kind)
+                         flag, "remote-follow" if kind == "follow" else "remote")
         elif connection is not None and session is None and hasattr(connection, "process") and action in {
             "status", "command", "start", "stop", "restart"
         }:
             if action == "status":
                 self.start_operation(labels[action], "console")
                 output = connection.process.state().name
-                self.finish_operation("done", self.output_detail(output))
-                self.post("tool", output)
+                self.finish_operation("done", output)
+                self.post("tool", output, preview="Состояние получено.")
                 if continue_provider:
                     self.ask_provider(flag)
             else:
                 button = self.window.send if action == "command" else self.window.server_buttons.get(action)
                 if button and button.isEnabled():
-                    self.start_operation(labels[action], "console")
+                    self.start_operation("Команда сервера" if action == "command" else labels[action],
+                                         "console", command=argument if action == "command" else action)
                     connection.run(action, argument)
                     self.finish_operation("done", "Запрос передан локальному серверу.")
                     self.post("tool", "Запрос передан локальному серверу.")
                 else:
-                    self.activity.summary("Действие недоступно в текущем состоянии сервера.")
                     self.post("tool", "Действие недоступно в текущем состоянии сервера.")
         else:
-            self.activity.summary("Профиль Minecraft не подключён.")
             self.post("tool", "Подключите профиль Minecraft.")
 
     def confirm_action(self, action, argument, content):
@@ -637,7 +633,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
 
     @staticmethod
     def remote_action(session, action, argument):
-        return "", None, session.send(action, argument if action == "command" else None)[-12000:]
+        return "", None, session.send(action, argument if action == "command" else None, include_stderr=True)
 
     @staticmethod
     def query_files(files, action, argument):

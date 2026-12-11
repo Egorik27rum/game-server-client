@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/screenshots/workspace.png" alt="RealmDesk · Minecraft: слева дерево файлов, консоль и редактор, справа ассистент" width="100%">
+  <img src="docs/screenshots/workspace.png" alt="ServerDeck · Minecraft: слева дерево файлов, консоль и редактор, справа ассистент" width="100%">
 </p>
 
-<h1 align="center">RealmDesk · Minecraft</h1>
+<h1 align="center">ServerDeck · Minecraft</h1>
 
 <p align="center">Консоль Minecraft, файлы сервера и ассистент в одном окне.<br>Запустите NeoForge на своём компьютере или подключитесь к готовому серверу по SSH.</p>
 
@@ -15,13 +15,13 @@
 
 ## Скачать
 
-Откройте последний стабильный выпуск RealmDesk, скачайте пакет для своей платформы и выберите **Minecraft** в меню игр. Оба режима входят в один пакет. [Выпуски](https://github.com/Egorik27rum/game-server-client/releases/latest)
+Откройте последний стабильный выпуск ServerDeck, скачайте пакет для своей платформы и выберите **Minecraft** в меню игр. Оба режима входят в один пакет. [Выпуски](https://github.com/Egorik27rum/game-server-client/releases/latest)
 
 | Система | Файл | Как запустить |
 | --- | --- | --- |
-| Windows 10/11 x64 | `GameServerClient-Setup-x64.exe` | Запустите Setup и откройте RealmDesk из меню «Пуск». Установка для текущего пользователя включает Qt, Python и OpenSSH. |
+| Windows 10/11 x64 | `GameServerClient-Setup-x64.exe` | Запустите Setup и откройте ServerDeck из меню «Пуск». Установка для текущего пользователя включает Qt, Python и OpenSSH. |
 | Linux x86-64 · AppImage | `GameServerClient-x86_64.AppImage` | Выполните `chmod +x GameServerClient-x86_64.AppImage`, затем запустите `./GameServerClient-x86_64.AppImage`. Без FUSE добавьте `--appimage-extract-and-run`. |
-| Linux x86-64 · Flatpak | `GameServerClient-x86_64.flatpak` | Подключите Flathub для среды Freedesktop 25.08 и выполните `flatpak install --user ./GameServerClient-x86_64.flatpak`. Откройте RealmDesk из меню приложений. |
+| Linux x86-64 · Flatpak | `GameServerClient-x86_64.flatpak` | Подключите Flathub для среды Freedesktop 25.08 и выполните `flatpak install --user ./GameServerClient-x86_64.flatpak`. Откройте ServerDeck из меню приложений. |
 
 <details>
 <summary>Зависимости и запуск на Linux</summary>
@@ -47,7 +47,7 @@ libfontconfig1 libdbus-1-3
 
 ## Первый запуск
 
-Откройте мастер кнопкой **Подключить** или запустите RealmDesk с аргументами `--game minecraft --setup`. Для Flatpak используйте `flatpak run io.github.Egorik27rum.GameServerClient --game minecraft --setup`. Для запуска из корня репозитория используйте `python game_server_client.py --game minecraft --setup`.
+Откройте мастер кнопкой **Подключить** или запустите ServerDeck с аргументами `--game minecraft --setup`. Для Flatpak используйте `flatpak run io.github.Egorik27rum.GameServerClient --game minecraft --setup`. Для запуска из корня репозитория используйте `python game_server_client.py --game minecraft --setup`.
 
 ### Локальный NeoForge
 
@@ -72,6 +72,8 @@ libfontconfig1 libdbus-1-3
 
 ## Ассистент
 
+Раскройте сводку запроса перед ответом, чтобы просмотреть рассуждение, шаги инструментов и вывод команд.
+
 Ассистент виден рядом с консолью и редактором. В узком окне области располагаются друг под другом. Запускайте отдельные задачи, например для диагностики падения или изменения настроек. Список задач и история сохраняются в профиле. Кнопки **В ассистент** в консоли и **↗** в редакторе прикрепляют выделение или фрагмент текущего содержимого к следующему запросу.
 
 Выберите Codex CLI, OpenAI API или Claude Code, модель и уровень рассуждений. Для CLI используются существующие авторизованные подключения. Ключ OpenAI API можно указать в настройках. [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) · [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Claude Code](https://code.claude.com/docs/en/cli-reference)
@@ -88,7 +90,7 @@ libfontconfig1 libdbus-1-3
 
 | Подключение и модель Codex | Навыки |
 | --- | --- |
-| ![Настройки Codex в деморежиме RealmDesk](docs/screenshots/assistant-model.png) | ![Диалог навыков в деморежиме RealmDesk](docs/screenshots/assistant-skills.png) |
+| ![Настройки Codex в деморежиме ServerDeck](docs/screenshots/assistant-model.png) | ![Диалог навыков в деморежиме ServerDeck](docs/screenshots/assistant-skills.png) |
 
 Скриншоты сняты в Qt-клиенте на демоданных.
 
@@ -204,7 +206,7 @@ Host mc-termux-usb
 python game_server_client.py --game minecraft --demo
 ```
 
-Режим `--demo-conflict` показывает предупреждение о конфликте на локальных данных. Передайте алиас, например `mc-termux-usb`, вместо флага для подключения через конфигурацию OpenSSH. Инструкции для единого пакета находятся в [справке RealmDesk](../../README.md).
+Режим `--demo-conflict` показывает предупреждение о конфликте на локальных данных. Передайте алиас, например `mc-termux-usb`, вместо флага для подключения через конфигурацию OpenSSH. Инструкции для единого пакета находятся в [справке ServerDeck](../../README.md).
 
 <details>
 <summary>Клиент Tkinter, проверки и карта исходников</summary>

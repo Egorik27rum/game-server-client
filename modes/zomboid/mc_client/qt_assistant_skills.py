@@ -1,4 +1,4 @@
-"""Manage the instructions RealmDesk sends with Project Zomboid assistant prompts."""
+"""Manage the instructions ServerDeck sends with Project Zomboid assistant prompts."""
 
 import json
 from pathlib import Path

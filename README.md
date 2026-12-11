@@ -1,4 +1,4 @@
-<h1 align="center">RealmDesk</h1>
+<h1 align="center">ServerDeck</h1>
 
 <p align="center">Консоль, файлы и команды для серверов Minecraft и Project Zomboid в одном приложении.</p>
 
@@ -31,16 +31,16 @@
 
 ## Первый запуск
 
-1. Откройте **RealmDesk** в меню «Пуск». При первом запуске открывается режим Minecraft.
+1. Откройте **ServerDeck** в меню «Пуск». При первом запуске открывается режим Minecraft.
 2. Нажмите **«Выбрать игру»** в верхней панели. Каждый режим сохраняет свой профиль. Обычный ярлык запоминает последнюю игру.
-3. Откройте настройки через **«Подключить»** в клиенте или ярлык **RealmDesk Setup**. Выберите сценарий и заполните поля сервера.
+3. Откройте настройки через **«Подключить»** в клиенте или ярлык **ServerDeck Setup**. Выберите сценарий и заполните поля сервера.
 
 <p><img src="docs/screenshots/game-picker.png" alt="Окно выбора между Minecraft и Project Zomboid" width="300"></p>
 
 Клиент показывает журнал, отправляет команды, сохраняет часто используемые команды и открывает конфигурацию в редакторе. Удалённые файлы доступны по SFTP. При изменении файла на сервере редактор предупреждает о конфликте перед сохранением.
 
 <details open>
-<summary><strong>RealmDesk · Minecraft</strong></summary>
+<summary><strong>ServerDeck · Minecraft</strong></summary>
 
 <p><img src="docs/screenshots/minecraft.png" alt="Minecraft в общем клиенте: дерево файлов, консоль и редактор server.properties" width="100%"></p>
 
@@ -67,7 +67,7 @@
 </details>
 
 <details open>
-<summary><strong>RealmDesk · Project Zomboid</strong></summary>
+<summary><strong>ServerDeck · Project Zomboid</strong></summary>
 
 <p><img src="docs/screenshots/zomboid.png" alt="Project Zomboid в общем клиенте: журнал, консоль и редактор servertest.ini" width="100%"></p>
 
@@ -86,7 +86,7 @@
 
 ## Ассистент
 
-Ассистент открыт рядом с консолью и редактором. В боковой панели можно начать новую задачу и открыть историю текущего профиля. Выберите Codex CLI, OpenAI API или Claude Code, затем модель и уровень рассуждений. Карточки операций показывают ход запроса и результаты инструментов.
+Ассистент открыт рядом с консолью и редактором. В боковой панели можно начать новую задачу и открыть историю текущего профиля. Выберите Codex CLI, OpenAI API или Claude Code, затем модель и уровень рассуждений. Перед ответом появляется сворачиваемая сводка запроса. Раскройте её, чтобы увидеть шаги в порядке выполнения, команды и их вывод.
 
 - **Только чтение** разрешает анализ конфигурации, модов и журналов. **С подтверждением** запрашивает разрешение на изменения. **Авто для безопасных** пропускает подтверждение для команды просмотра игроков и оставляет его обязательным для административных команд.
 - Предложенная правка отображается построчно. **Применить** сохраняет резервную копию .bak рядом с конфигом. **Откатить** восстанавливает версию до правки, если файл с тех пор не изменился. Для стандартного серверного конфига используйте /backup имя-файла.
@@ -97,14 +97,14 @@
 <details>
 <summary>Ассистент в Minecraft и Project Zomboid</summary>
 
-<p><img src="modes/minecraft/docs/screenshots/assistant.png" alt="Треды, операции и правка server.properties в RealmDesk · Minecraft" width="100%"></p>
-<p><img src="docs/screenshots/zomboid-assistant.png" alt="Треды, операции и правка servertest.ini в RealmDesk · Project Zomboid" width="100%"></p>
+<p><img src="modes/minecraft/docs/screenshots/assistant.png" alt="Треды, операции и правка server.properties в ServerDeck · Minecraft" width="100%"></p>
+<p><img src="docs/screenshots/zomboid-assistant.png" alt="Треды, операции и правка servertest.ini в ServerDeck · Project Zomboid" width="100%"></p>
 
 </details>
 
 ## Обновление
 
-В верхней панели любой игры нажмите **«Проверить обновления»**. Клиент проверяет [стабильный выпуск RealmDesk](https://github.com/Egorik27rum/game-server-client/releases/latest) и сверяет SHA-256 файла для текущего формата. На Windows запускается Setup. На Linux клиент заменяет AppImage или обновляет пользовательскую установку Flatpak. После обновления на Linux перезапустите приложение. Для обновления Windows-версии 0.2.0 скачайте Setup вручную. Профили обеих игр сохраняются.
+В верхней панели любой игры нажмите **«Проверить обновления»**. Клиент проверяет [стабильный выпуск ServerDeck](https://github.com/Egorik27rum/game-server-client/releases/latest) и сверяет SHA-256 файла для текущего формата. На Windows запускается Setup. На Linux клиент заменяет AppImage или обновляет пользовательскую установку Flatpak. После обновления на Linux перезапустите приложение. Для обновления Windows-версии 0.2.0 скачайте Setup вручную. Профили обеих игр сохраняются.
 
 <details>
 <summary>Деморежим, запуск из исходников и сборка</summary>

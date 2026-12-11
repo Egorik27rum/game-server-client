@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget,
 )
 
+from execution_trace import ExecutionTrace, STATUS, trace_output
+
 SLASH = {
     "/status": ("status", "Состояние сервера"),
     "/logs": ("logs", "Консоль сервера"),
@@ -30,6 +32,10 @@ class AgentWorkspaceMixin:
         self.context = None
         self.change = None
         self.steps = 0
+        self.trace = None
+        self.trace_cache = {}
+        self.pending_reply = ""
+        self.progress_states = []
 
         body = QHBoxLayout()
         sidebar = QVBoxLayout()
@@ -141,6 +147,7 @@ class AgentWorkspaceMixin:
         if self.thread_scope == key:
             return
         self.thread_scope = key
+        self.trace_cache.clear()
         self.threads = []
         if not self.window.demo:
             try:
@@ -149,7 +156,7 @@ class AgentWorkspaceMixin:
                     row for row in rows if isinstance(row, dict)
                     and isinstance(row.get("title"), str)
                     and isinstance(row.get("messages"), list)
-                    and all(isinstance(item, dict) and item.get("role") in ROLES
+                    and all(isinstance(item, dict) and item.get("role") in (*ROLES, "trace")
                             and isinstance(item.get("content"), str) for item in row["messages"])
                 ][:30]
             except (TypeError, ValueError):
@@ -183,7 +190,8 @@ class AgentWorkspaceMixin:
             return
         self.thread = self.threads[row] if 0 <= row < len(self.threads) else None
         self.replay_thread()
-        self.activity.clear()
+        self.trace = None
+        self.pending_reply = ""
         self.snapshots.clear()
         self.change = None
         self.review.hide()
@@ -193,10 +201,81 @@ class AgentWorkspaceMixin:
         self.history = []
         self.transcript.clear()
         for item in self.thread["messages"] if self.thread else ():
-            self.transcript.appendPlainText(f"{ROLES[item['role']]} · {item['content']}")
-            self.history.append(item)
+            role = item["role"]
+            if role == "trace":
+                self.replay_trace(item)
+            else:
+                self.transcript.append(f"{ROLES[role]} · {item['content']}", role)
+                self.history.append(item)
 
-    def record_message(self, role, content):
+    def replay_trace(self, item):
+        trace = ExecutionTrace()
+        self.transcript.add_row(trace)
+        steps = item.get("steps")
+        if not isinstance(steps, list):
+            steps = []
+        identifier = item.get("id")
+        cached = self.trace_cache.get(identifier, {}) if isinstance(identifier, str) else {}
+        for index, step in enumerate(steps[:40]):
+            if isinstance(step, str):
+                trace.add_status(step)
+            elif isinstance(step, list) and len(step) == 4 and all(isinstance(value, str) for value in step):
+                title, category, environment, state = step
+                command, output = cached.get(index, ("", "Подробный вывод доступен в текущем сеансе."))
+                row = trace.add_step(title, category, environment, command)
+                row.finish(state if state in STATUS else "done", output)
+        trace.set_title(item["content"])
+
+    def start_operation(self, name, category, *, environment="", command=""):
+        if self.trace is None:
+            self.trace = ExecutionTrace()
+            self.transcript.add_row(self.trace)
+        self.progress_states = []
+        if not environment:
+            environment = {"file": "SFTP" if self.scope and self.scope[1] else "Файловая система",
+                           "console": "SSH" if self.scope and self.scope[1] else "Консоль сервера",
+                           "web": "HTTPS", "request": "Провайдер"}[category]
+        if self.key:
+            command = command.replace(self.key, "[скрыто]")
+        title = name
+        if command and category != "request":
+            sample = " ".join(command.split())
+            title += " · " + (sample[:34] + "…" if len(sample) > 34 else sample)
+        self.operation = self.trace.add_step(title, category, environment, command)
+
+    def finish_operation(self, state, detail):
+        if self.operation is None:
+            return
+        if self.operation.category == "request" and self.progress_states:
+            detail = "\n".join((*self.progress_states, detail))
+        if self.key:
+            detail = detail.replace(self.key, "[скрыто]")
+        self.operation.finish(state, trace_output(detail))
+        self.operation = None
+
+    def finish_turn(self, *, demo=False):
+        if self.trace is not None:
+            trace, self.trace = self.trace, None
+            trace.complete(elapsed=4 if demo else None, expand=demo)
+            identifier = uuid4().hex
+            steps, outputs = [], {}
+            for row in trace.rows:
+                if row in trace.steps:
+                    # Command arguments and tool output stay in memory, outside profile history.
+                    title = row.name.split(" · ", 1)[0]
+                    steps.append([title, row.category, row.environment, row.state])
+                    outputs[len(steps) - 1] = (row.command, row.detail)
+                else:
+                    steps.append(row.text()[:300])
+            self.trace_cache[identifier] = outputs
+            if len(self.trace_cache) > 24:
+                self.trace_cache.pop(next(iter(self.trace_cache)))
+            self.record_message("trace", trace.title, id=identifier, steps=steps)
+        reply, self.pending_reply = self.pending_reply, ""
+        if reply:
+            self.post("assistant", reply)
+
+    def record_message(self, role, content, **fields):
         if not self.thread or not content.strip():
             return
         messages = self.thread["messages"]
@@ -206,7 +285,7 @@ class AgentWorkspaceMixin:
             if row:
                 row.setText(self.thread["title"])
                 row.setToolTip(self.thread["title"])
-        messages.append({"role": role, "content": content[:16000]})
+        messages.append({"role": role, "content": content[:16000], **fields})
         del messages[:-72]
         if not self.window.demo:
             self.settings.setValue(self.thread_scope, json.dumps(self.threads, ensure_ascii=False))
@@ -304,7 +383,7 @@ class AgentWorkspaceMixin:
             snapshot, _ = files.read(filename)
             return self.write_backup(files, filename, snapshot.data)
 
-        self.start_operation("Резервная копия", "file")
+        self.start_operation("Резервная копия", "file", command=f"backup {filename}")
         self.set_job(self.executor.submit(backup), flag, "backup")
 
     def commit_change(self, rollback):
@@ -331,7 +410,8 @@ class AgentWorkspaceMixin:
             snapshot = files.save(filename, expected, data)
             return snapshot, backup
 
-        self.start_operation("Откат" if rollback else "Применение правки", "file")
+        self.start_operation("Откат" if rollback else "Применение правки", "file",
+                             environment="Config Diff", command=filename)
         self.set_job(self.executor.submit(commit), self.new_flag(), "rollback" if rollback else "patch")
 
     def seed_demo(self):
@@ -348,10 +428,18 @@ class AgentWorkspaceMixin:
         pz = "servertest.ini" in self.configs
         filename = "servertest.ini" if pz else "server.properties"
         before, after = ("MaxPlayers=64", "MaxPlayers=24") if pz else ("view-distance=10", "view-distance=8")
-        self.post("user", "Проверь конфигурацию тестового сервера и предложи более умеренную нагрузку.")
-        self.post("assistant", f"Предлагаю изменить параметр в {filename}. Проверьте разницу перед применением.")
-        self.start_operation(f"Чтение {filename}", "file")
-        self.finish_operation("done", "Конфигурация прочитана")
-        self.activity.row.setChecked(True)
+        self.post("user", "Сверь конфигурацию сервера и проверь, кто онлайн.")
+        self.start_operation("Рассуждение", "request", environment="Демо")
+        self.finish_operation("done", "Сравнить настройки нагрузки и проверить список игроков.")
+        self.start_operation("Чтение конфига", "file", environment="SFTP", command=f"read {filename}")
+        self.finish_operation("done", before)
+        self.trace.add_status("✓ Конфигурация прочитана")
+        command = "players" if pz else "list"
+        self.start_operation("Команда сервера", "console", environment="SSH", command=command)
+        self.finish_operation("done", "Players connected (2): Rose, Morgan" if pz
+                              else "There are 2 players online: Alex, Steve")
+        self.trace.steps[-1].header.setChecked(True)
+        self.pending_reply = f"Сейчас онлайн двое. Предлагаю снизить нагрузку настройкой в {filename}."
+        self.finish_turn(demo=True)
         self.change = {"name": filename, "scope": self.scope, "applied": None}
         self.show_diff(filename, before + "\n", after + "\n")

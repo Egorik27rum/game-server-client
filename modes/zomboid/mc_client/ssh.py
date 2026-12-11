@@ -98,7 +98,7 @@ class SshSession:
             with self._lock:
                 self._children.discard(child)
 
-    def send(self, action, command=None):
+    def send(self, action, command=None, *, include_stderr=False):
         data = None
         if action in ("command", "suggest"):
             if not command or not command.strip() or any(
@@ -117,10 +117,16 @@ class SshSession:
                 child.kill()
                 child.communicate()
                 raise RuntimeError("Истекло время ожидания ответа SSH.") from exc
+            stdout = output.decode("utf-8", "replace").strip()
+            stderr = error.decode("utf-8", "replace").strip()
             if child.returncode:
-                raise RuntimeError(error.decode("utf-8", "replace").strip()
-                                   or f"Код выхода SSH {child.returncode}")
-        return output.decode("utf-8", "replace").strip()
+                failure = stderr or f"Код выхода SSH {child.returncode}"
+                if include_stderr and stdout:
+                    failure = f"stdout:\n{stdout}\n\nstderr:\n{failure}"
+                raise RuntimeError(failure)
+        if include_stderr and stderr:
+            return f"stdout:\n{stdout}\n\nstderr:\n{stderr}"
+        return stdout
 
     def logs(self):
         with self._open("logs-live", stdin=subprocess.PIPE, stderr=subprocess.STDOUT) as child:

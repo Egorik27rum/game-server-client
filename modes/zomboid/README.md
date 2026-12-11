@@ -1,10 +1,10 @@
-# RealmDesk · Project Zomboid
+# ServerDeck · Project Zomboid
 
-Режим RealmDesk для управления сервером Project Zomboid Build 42 по OpenSSH и работы с локальными файлами. SFTP открывает каталог `~/Zomboid/Server` пользователя сервера. Для локальных файлов укажите каталог с `<имя>.ini` и `<имя>_SandboxVars.lua`.
+Режим ServerDeck для управления сервером Project Zomboid Build 42 по OpenSSH и работы с локальными файлами. SFTP открывает каталог `~/Zomboid/Server` пользователя сервера. Для локальных файлов укажите каталог с `<имя>.ini` и `<имя>_SandboxVars.lua`.
 
 ## Запуск клиента
 
-Скачайте единый пакет RealmDesk из [последнего стабильного выпуска](https://github.com/Egorik27rum/game-server-client/releases/latest) и выберите Project Zomboid. Профиль Windows хранится в `%LOCALAPPDATA%\ProjectZomboidServerClient\server.json`.
+Скачайте единый пакет ServerDeck из [последнего стабильного выпуска](https://github.com/Egorik27rum/game-server-client/releases/latest) и выберите Project Zomboid. Профиль Windows хранится в `%LOCALAPPDATA%\ProjectZomboidServerClient\server.json`.
 
 Запуск из корня репозитория
 
@@ -18,6 +18,8 @@ python game_server_client.py --game zomboid --setup
 Можно передать SSH-алиас напрямую командой `python game_server_client.py --game zomboid pz-termux`. При таком запуске скрипт ищется в `~/pz-server/serverctl.sh`. Мастер позволяет указать другой абсолютный путь.
 
 ## Ассистент
+
+Раскройте сводку запроса перед ответом, чтобы просмотреть рассуждение, шаги инструментов и вывод команд.
 
 Панель ассистента открыта рядом с консолью и редактором. В истории задач сохраняется контекст выбранного профиля. Прикрепляйте выделение из консоли или редактора кнопкой «+ В чат». Введите `/logs` для журнала, `/status` для состояния или `/diff` для просмотра предложенной правки. Применение правок INI и SandboxVars требует подтверждения и создаёт копию `.bak`.
 
@@ -61,4 +63,4 @@ $env:PYTHONPATH = "$PWD;$PWD/modes/zomboid"
 python -m unittest discover -s modes/zomboid/tests
 ```
 
-Тесты жизненного цикла `serverctl.sh` выполняются на POSIX с Bash и `flock`. Обновления приходят из стабильных выпусков RealmDesk.
+Тесты жизненного цикла `serverctl.sh` выполняются на POSIX с Bash и `flock`. Обновления приходят из стабильных выпусков ServerDeck.

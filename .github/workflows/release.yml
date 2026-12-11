@@ -1,4 +1,4 @@
-name: RealmDesk release
+name: ServerDeck release
 
 on:
   push:
@@ -67,7 +67,7 @@ jobs:
       - name: Verify installed games
         shell: pwsh
         run: |
-          $destination = Join-Path $env:RUNNER_TEMP 'RealmDesk'
+          $destination = Join-Path $env:RUNNER_TEMP 'ServerDeck'
           $flags = @(('/DIR="{0}"' -f $destination), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
           $setup = Start-Process ./dist/GameServerClient-Setup-x64.exe -Wait -PassThru -ArgumentList $flags
           if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
@@ -80,7 +80,7 @@ jobs:
               for ($attempt = 0; $attempt -lt 30; $attempt++) {
                 $app.Refresh()
                 if ($app.HasExited) { throw "$game exited early with $($app.ExitCode)" }
-                if ($app.MainWindowTitle.StartsWith('RealmDesk')) { $visible = $true; break }
+                if ($app.MainWindowTitle.StartsWith('ServerDeck')) { $visible = $true; break }
                 Start-Sleep -Seconds 1
               }
               if (!$visible) { throw "$game window did not appear" }
@@ -117,7 +117,7 @@ jobs:
           )
           for asset in "${assets[@]}"; do test -s "$asset" || exit 1; done
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "RealmDesk $VERSION" --notes-file "docs/releases/$VERSION.md"
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "ServerDeck $VERSION" --notes-file "docs/releases/$VERSION.md"
           fi
           gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

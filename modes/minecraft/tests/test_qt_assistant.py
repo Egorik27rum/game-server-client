@@ -91,36 +91,43 @@ class AssistantTest(unittest.TestCase):
             self.panel.complete_download(b"sample")
             with open(output, "rb") as source:
                 self.assertEqual(source.read(), b"sample")
-            self.assertIn("6", self.panel.activity.tree.topLevelItem(0).child(0).data(0, Qt.ItemDataRole.UserRole))
+            self.assertIn("6", self.panel.trace.steps[-1].output.toPlainText())
 
-    def test_operation_disclosure_keyboard_and_secret_filter(self):
-        view = self.panel.activity
-        self.assertFalse(view.isVisible())
-        self.panel.start_operation("Запрос к провайдеру", "request")
-        self.assertTrue(view.isVisible())
-        self.assertEqual(view.row.text(), "Думаю…")
-        self.panel.finish_operation("done", "Ответ получен")
-        self.assertEqual(view.row.text(), "Получен ответ")
-        self.panel.start_operation("Состояние", "console")
-        self.panel.finish_operation("done", self.panel.output_detail("running"))
-        self.panel.start_operation("Чтение", "file")
-        output = "enable-rcon=true\nrcon.password=sensitive-value\npvp=false"
-        self.panel.finish_operation("done", self.panel.output_detail(output))
-        QTest.keyClick(view.row, Qt.Key.Key_Return)
-        self.assertTrue(view.tree.isVisible())
-        newest = view.tree.topLevelItem(0)
-        older = view.tree.topLevelItem(1)
-        self.assertIn("pvp=false", newest.child(0).data(0, Qt.ItemDataRole.UserRole))
-        self.assertNotIn("sensitive-value", newest.child(0).data(0, Qt.ItemDataRole.UserRole))
-        self.assertIn("running", older.child(0).data(0, Qt.ItemDataRole.UserRole))
-        view.tree.setCurrentItem(newest)
-        QTest.keyClick(view.tree, Qt.Key.Key_Space)
-        self.assertTrue(newest.isExpanded())
-        self.assertFalse(older.isExpanded())
+    def test_trace_order_keyboard_disclosure_and_secret_filter(self):
         self.panel.reset()
-        self.assertEqual(view.tree.topLevelItemCount(), 0)
-        self.assertFalse(view.tree.isVisible())
-        self.assertFalse(view.isVisible())
+        self.panel.post("user", "Check configuration")
+        self.panel.start_operation("Рассуждение", "request")
+        self.panel.finish_operation("done", "Finished reasoning")
+        self.panel.start_operation("Чтение", "file", environment="SFTP", command="read config")
+        output = "enable-rcon=true\nrcon.password=sensitive-value\npvp=false"
+        self.panel.finish_operation("done", output)
+        trace = self.panel.trace
+        self.panel.pending_reply = "Final answer"
+        self.panel.finish_turn()
+        transcript = self.panel.transcript.rows
+        self.assertIn("Check configuration", transcript.itemAt(0).widget().text())
+        self.assertIs(transcript.itemAt(1).widget(), trace)
+        self.assertIn("Final answer", transcript.itemAt(2).widget().text())
+        self.assertFalse(trace.header.isChecked())
+        first, second = trace.steps
+        self.assertEqual(first.category, "request")
+        QTest.keyClick(trace.header, Qt.Key.Key_Return)
+        QTest.qWait(205)
+        self.assertTrue(trace.body.isVisible())
+        self.assertFalse(first.body.isVisible())
+        QTest.keyClick(second.header, Qt.Key.Key_Space)
+        QTest.qWait(205)
+        self.assertTrue(second.body.isVisible())
+        self.assertTrue(second.output.isReadOnly())
+        detail = second.output.toPlainText()
+        self.assertIn("$ read config", detail)
+        self.assertIn("pvp=false", detail)
+        self.assertNotIn("sensitive-value", detail)
+        QTest.keyClick(trace.header, Qt.Key.Key_Return)
+        QTest.qWait(205)
+        self.assertFalse(trace.body.isVisible())
+        self.panel.reset()
+        self.assertEqual(transcript.count(), 1)
 
     def test_models_use_separate_settings_and_existing_api_value(self):
         with TemporaryDirectory() as directory:

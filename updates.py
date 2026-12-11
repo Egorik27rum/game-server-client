@@ -1,4 +1,4 @@
-"""Check stable RealmDesk releases and verify update downloads."""
+"""Check stable ServerDeck releases and verify update downloads."""
 
 import hashlib
 import json

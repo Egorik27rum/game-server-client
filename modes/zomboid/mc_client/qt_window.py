@@ -115,7 +115,7 @@ class MainWindow(QMainWindow):
         self.quick_commands = None
         self.quick_available = demo
         self._console_height = 220
-        self.setWindowTitle("RealmDesk · Project Zomboid")
+        self.setWindowTitle("ServerDeck · Project Zomboid")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setMinimumSize(720, 440)
         self.resize(1440, 860)
@@ -279,7 +279,7 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(12, 0, 8, 0)
         row.setSpacing(8)
         widget.setFixedHeight(36)
-        row.addWidget(label("RealmDesk · Project Zomboid", name="title"))
+        row.addWidget(label("ServerDeck · Project Zomboid", name="title"))
         row.addStretch()
         self.ssh_status = label("")
         row.addWidget(self.ssh_status)

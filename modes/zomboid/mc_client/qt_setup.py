@@ -58,7 +58,7 @@ QComboBox QAbstractItemView {
     selection-background-color: #3e3a69;
 }
 """)
-        self.setWindowTitle("Настройка RealmDesk · Project Zomboid")
+        self.setWindowTitle("Настройка ServerDeck · Project Zomboid")
         self.resize(650, 400)
         self.profile = None
         self.executor = ThreadPoolExecutor(max_workers=1)

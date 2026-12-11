@@ -1,10 +1,10 @@
 #ifndef AppVersion
-#define AppVersion "0.3.0"
+#define AppVersion "0.3.1"
 #endif
 
 [Setup]
 AppId=Egorik27rum.GameServerClient
-AppName=RealmDesk
+AppName=ServerDeck
 AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\Game Server Client
 PrivilegesRequired=lowest
@@ -30,9 +30,12 @@ Source: "dist\GameServerClient\*"; DestDir: "{app}"; Flags: ignoreversion recurs
 Type: files; Name: "{autoprograms}\Game Server Client.lnk"
 Type: files; Name: "{autoprograms}\Game Server Client Setup.lnk"
 
+Type: files; Name: "{autoprograms}\RealmDesk.lnk"
+Type: files; Name: "{autoprograms}\RealmDesk Setup.lnk"
+
 [Icons]
-Name: "{autoprograms}\RealmDesk"; Filename: "{app}\GameServerClient.exe"
-Name: "{autoprograms}\RealmDesk Setup"; Filename: "{app}\GameServerClient.exe"; Parameters: "--setup"
+Name: "{autoprograms}\ServerDeck"; Filename: "{app}\GameServerClient.exe"
+Name: "{autoprograms}\ServerDeck Setup"; Filename: "{app}\GameServerClient.exe"; Parameters: "--setup"
 
 [Run]
-Filename: "{app}\GameServerClient.exe"; Description: "{cm:LaunchProgram,RealmDesk}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\GameServerClient.exe"; Description: "{cm:LaunchProgram,ServerDeck}"; Flags: nowait postinstall skipifsilent

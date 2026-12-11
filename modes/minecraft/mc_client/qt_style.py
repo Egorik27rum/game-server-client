@@ -52,18 +52,35 @@ QWidget#assistantPanel QListWidget::item:selected {
 QWidget#assistantPanel QPlainTextEdit {
     background: #0e1726; border: 1px solid #25344b; border-radius: 6px; padding: 4px;
 }
-QPlainTextEdit#assistantTranscript, QPlainTextEdit#assistantInput {
+QPlainTextEdit#assistantInput {
     background: transparent; border: 0; color: #e5edf7; font: 13px "Segoe UI";
 }
-QToolButton#assistantActivityRow {
-    background: transparent; border: 0; border-radius: 4px; padding: 3px 4px; color: #a4b7cf;
+QScrollArea#assistantTranscript, QWidget#transcriptViewport, QWidget#transcriptPane {
+    background: transparent; border: 0;
 }
-QToolButton#assistantActivityRow:hover { background: #182437; color: #e5edf7; }
-QToolButton#assistantActivityRow:focus { border-bottom: 1px solid #6ccaff; color: #e5edf7; }
-QTreeWidget#assistantActivityTree {
-    background: rgba(24, 36, 55, 189); border: 0; border-radius: 8px; padding: 4px;
+QLabel#transcriptMessage {
+    padding: 6px 8px; border: 1px solid transparent;
 }
-QPlainTextEdit#assistantTranscript { padding: 8px; }
+QLabel#transcriptMessage[messageRole="user"] {
+    background: #182437; border: 1px solid #25344b; border-radius: 6px;
+}
+QPushButton#traceHeader, QPushButton#traceStepHeader {
+    text-align: left; background: transparent; border: 1px solid #25344b;
+    border-radius: 5px; padding: 4px 7px; color: #6ccaff;
+}
+QPushButton#traceHeader:hover, QPushButton#traceStepHeader:hover { background: #182437; }
+QPushButton#traceHeader:focus, QPushButton#traceStepHeader:focus { border-color: #6ccaff; }
+QPushButton#traceStepHeader { color: #a4b7cf; }
+QWidget#traceConsole { background: #0e1726; border: 1px solid #25344b; border-radius: 7px; }
+QWidget#assistantPanel QPlainTextEdit#traceOutput {
+    background: #0e1726; border: 0; color: #e5edf7; font: 12px "Consolas"; padding: 0;
+}
+QLabel#traceEvent, QLabel#traceEnvironment, QLabel#traceFooter { color: #a4b7cf; font-size: 11px; }
+QLabel#traceEvent { padding-left: 7px; }
+QLabel#traceEnvironment { color: #6ccaff; font-weight: 600; }
+QLabel#traceFooter[traceState="done"] { color: #55e5ca; }
+QLabel#traceFooter[traceState="error"] { color: #f48771; }
+QLabel#traceFooter[traceState="running"] { color: #6ccaff; }
 QPlainTextEdit#assistantInput { padding: 2px 3px; }
 QComboBox { background: #182437; border: 1px solid #202e42; border-radius: 5px; padding: 5px 8px; }
 QComboBox QAbstractItemView { background: #182437; color: #e5edf7; selection-background-color: #294361; }
