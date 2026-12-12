@@ -8,10 +8,11 @@ from uuid import uuid4
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QListWidget, QMenu, QPlainTextEdit,
+    QFileDialog, QComboBox, QHBoxLayout, QLabel, QListWidget, QMenu, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget,
 )
 
+from assistant_server_tools import QUERIES, archive, backup_target, diagnose, profile_path, query
 from execution_trace import ExecutionTrace, STATUS, trace_output
 
 SLASH = {
@@ -20,6 +21,15 @@ SLASH = {
     "/mods": ("mods", "Моды и плагины"),
     "/diff": ("diff", "Показать предложенную правку"),
     "/backup": ("backup", "Создать копию указанного конфига"),
+    "/backups": ("backups", "Найти копии конфига"),
+    "/restore": ("restore", "Открыть diff для восстановления из .bak"),
+    "/tree": ("tree", "Показать файлы каталога"),
+    "/find": ("find", "Найти файлы по шаблону каталог|шаблон"),
+    "/info": ("file_info", "Размер и права файла"),
+    "/tail": ("tail", "Последние строки выбранного журнала"),
+    "/sha256": ("checksum", "Вычислить SHA-256 файла"),
+    "/diagnose": ("diagnose", "Найти ошибки в последнем журнале"),
+    "/archive": ("archive", "Сохранить каталог в локальный ZIP"),
 }
 ROLES = {"user": "Вы", "assistant": "Ассистент", "tool": "Клиент"}
 
@@ -113,7 +123,7 @@ class AgentWorkspaceMixin:
         row.insertWidget(0, commands)
 
     def enter_slash(self, command):
-        self.message.setPlainText(command + (" " if command in {"/backup", "/install-mods"} else ""))
+        self.message.setPlainText(command + (" " if command not in {"/status", "/logs", "/mods", "/diff", "/diagnose"} else ""))
         self.message.moveCursor(QTextCursor.MoveOperation.End)
         self.message.setFocus()
 
@@ -310,11 +320,91 @@ class AgentWorkspaceMixin:
                 "backup": "При применении правки клиент создаст резервную копию рядом с файлом.",
             }
             self.post("tool", sample[action])
+        elif action == "archive":
+            self.export_archive(argument.strip(), flag)
         elif action == "backup":
             self.backup_config(argument.strip(), flag)
         else:
             self.apply_result({"action": action, "argument": argument.strip(), "text": ""}, flag)
         return True
+
+    def admin_action(self, action, argument, flag, *, follow):
+        if action not in {*QUERIES, "backup", "restore", "diagnose", "archive"}:
+            return False
+        if action == "archive":
+            self.export_archive(argument, flag)
+            return True
+        if action == "backup":
+            self.backup_config(argument, flag, follow=follow)
+            return True
+        if self.window.demo or not self.scope or self.scope[2] is None:
+            self.post("tool", "Для этой операции нужен подключённый файловый профиль.")
+            return True
+        files = self.scope[2]
+        if action == "restore":
+            if self.mode.currentData() == "read-only":
+                self.post("tool", "Восстановление требует разрешения на запись.")
+                return True
+            try:
+                target = backup_target(argument)
+                self.validate_config(target)
+            except ValueError as error:
+                self.post("tool", str(error))
+                return True
+
+            def read_backup():
+                return target, files.read(target), files.read(argument)
+
+            self.start_operation("Подготовка восстановления", "file", command=argument)
+            self.set_job(self.executor.submit(read_backup), flag, "restore-config")
+            return True
+
+        def run_query():
+            output = (diagnose(self.profile_log(files)) if action == "diagnose"
+                      else query(files, action, argument, self.validate_config))
+            return "", None, output
+
+        self.start_operation("Диагностика журнала" if action == "diagnose" else QUERIES[action],
+                             "file", command=f"{action} {argument}".strip())
+        self.set_job(self.executor.submit(run_query), flag, "follow" if follow else "tool")
+        return True
+
+    def prepare_restore(self, result):
+        target, (current, before), (backup, after) = result
+        if self.mode.currentData() == "read-only":
+            self.finish_operation("cancelled", "Режим доступа изменился.")
+            return
+        if current.data == backup.data:
+            self.finish_operation("done", "Конфигурация уже совпадает с этой копией.")
+            return
+        self.change = {"name": target, "scope": self.scope, "before": current,
+                       "after": backup.data, "applied": None}
+        self.show_diff(target, before.text, after.text)
+        self.finish_operation("done", "Diff восстановления готов.")
+
+    def export_archive(self, directory, flag):
+        try:
+            profile_path(directory)
+        except ValueError as error:
+            self.post("tool", str(error))
+            return
+        scope = self.scope
+        if self.window.demo or not scope or scope[2] is None:
+            self.post("tool", "Подключите файловый профиль.")
+            return
+        destination, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить копию каталога. Для копии мира сначала остановите сервер.",
+            directory.rsplit("/", 1)[-1] + ".zip", "ZIP (*.zip)",
+            options=QFileDialog.Option.DontConfirmOverwrite)
+        if not destination or scope != self.current_scope() or flag.is_set():
+            return
+        self.start_operation("Экспорт каталога", "file", command=directory)
+        files = self.archive_files(scope[2], directory)
+        self.set_job(self.executor.submit(archive, files, directory, destination, flag), flag, "file-export")
+
+    @staticmethod
+    def archive_files(files, directory):
+        return files
 
     def update_review(self):
         change = self.change
@@ -362,7 +452,7 @@ class AgentWorkspaceMixin:
         files.save(destination, None, data)
         return destination
 
-    def backup_config(self, filename, flag):
+    def backup_config(self, filename, flag, *, follow=False):
         if not filename and self.change:
             filename = self.change["name"]
         try:
@@ -387,7 +477,7 @@ class AgentWorkspaceMixin:
             return self.write_backup(files, filename, snapshot.data)
 
         self.start_operation("Резервная копия", "file", command=f"backup {filename}")
-        self.set_job(self.executor.submit(backup), flag, "backup")
+        self.set_job(self.executor.submit(backup), flag, "backup-follow" if follow else "backup")
 
     def commit_change(self, rollback):
         change = self.change

@@ -10,16 +10,17 @@ import subprocess
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
+from assistant_server_tools import QUERIES
 from provider_stream import api_stream, cli_stream
 
 from .host_tools import host_command
 from .assistant_mods import describe
 
-READ = {"status", "logs", "logfile", "list", "read", "search", "mods", "web_read", "web_search"}
-WRITE = {"start", "stop", "restart", "command", "save", "web_download"}
+READ = {*QUERIES, "archive", "diagnose", "status", "logs", "logfile", "list", "read", "search", "mods", "web_read", "web_search"}
+WRITE = {"backup", "restore", "start", "stop", "restart", "command", "save", "web_download"}
 CONFIG_PATTERN = re.compile(r"[A-Za-z0-9_-]+(?:\.ini|_SandboxVars\.lua|_spawnpoints\.lua|_spawnregions\.lua)")
 CONFIGS = {"servertest.ini", "servertest_SandboxVars.lua"}
-COMMANDS = {"players", "servermsg", "save", "showoptions", "reloadoptions", "kickuser", "banuser", "quit"}
+COMMANDS = {"players", "servermsg", "save", "showoptions", "reloadoptions", "kickuser", "banuser", "quit", "help"}
 SCHEMA = {
     "type": "object",
     "properties": {name: {"type": "string"} for name in ("reply", "action", "argument", "text")},
@@ -160,6 +161,8 @@ def ask(provider, key, model, history, cancel, *, codex_path="", skills=(), effo
         "Use none for a reply. Available actions: status, logs, logfile (server-console.txt), list (root), read, save, "
         "search (case-insensitive shell pattern over config filenames), mods (optional INI filename), "
         "start, stop, restart, command, web_search, web_read, web_download. "
+        "Additional file tools: tree(directory), find(directory|glob), file_info(path), checksum(path), "
+        "tail(log path), diagnose(recent log), backups(config path), backup(config path), restore(backup path, opens a diff), archive(directory, opens a local save dialog). "
         "Use web_search with keywords for public research, and web_read with a public HTTPS URL "
         "to inspect websites, GitHub repositories and sources. Continue after receiving results "
         "and cite URLs in the final answer. Never put secrets or private information in a query. "

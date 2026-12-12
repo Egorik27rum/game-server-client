@@ -414,3 +414,13 @@ class ServerFiles:
                 if not stat.S_ISDIR(attrs.st_mode or 0):
                     raise ValueError("Каталог mods недоступен или является ссылкой.")
             yield sftp, destination
+
+    def game_data_files(self):
+        return GameDataFiles(self.session)
+
+
+class GameDataFiles(ServerFiles):
+    """Use the game data root for explicit save and mod exports."""
+
+    def config_root(self, sftp):
+        return posixpath.join(sftp.normalize("."), "Zomboid")

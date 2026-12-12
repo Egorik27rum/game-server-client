@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string]$OpenSshDirectory,
     [string]$Python = 'python',
     [string]$OutputDirectory = 'dist',
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.3.3'
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.3.4'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot

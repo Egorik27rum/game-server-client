@@ -203,6 +203,35 @@ class AssistantTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"max-players=8\n")
             self.assertEqual(list(root.glob("*.bak")), [backup])
 
+    def test_restore_from_backup_uses_diff_and_exact_bytes(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            filename = "server.properties"
+            original = b"motd=Current\n"
+            backup = b"\xef\xbb\xbfmotd=Restored\r\n"
+            (root / filename).write_bytes(original)
+            name = f"{filename}.012345abcdef.bak"
+            (root / name).write_bytes(backup)
+            self.window.demo = False
+            self.window.files = SimpleNamespace(files=LocalFiles(root))
+            self.addCleanup(setattr, self.window, "files", None)
+            self.panel.settings = QSettings(str(root / "assistant.ini"), QSettings.Format.IniFormat)
+            self.panel.scope = self.panel.current_scope()
+            self.panel.message.setPlainText(f"/restore {name}")
+            self.panel.submit()
+            for _ in range(60):
+                if self.panel.job is None:
+                    break
+                QTest.qWait(40)
+            self.assertEqual((root / filename).read_bytes(), original)
+            self.assertIn("+motd=Restored", self.panel.diff_view.toPlainText())
+            self.panel.commit_change(False)
+            for _ in range(60):
+                if self.panel.job is None:
+                    break
+                QTest.qWait(40)
+            self.assertEqual((root / filename).read_bytes(), backup)
+
     def test_access_modes_and_declined_action(self):
         session = Mock()
         self.window.connection = Mock(session=session)

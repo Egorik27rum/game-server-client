@@ -16,6 +16,7 @@ from agent_workspace import AgentWorkspaceMixin
 
 from .assistant import CONFIGS, READ, WRITE, ask, file_query, permission, valid_model_id, validate
 from .sftp_files import TextFile
+from .assistant_install import install_jar
 from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_web, target
 from execution_trace import Transcript
 from .qt_assistant_skills import SkillSelection
@@ -35,6 +36,7 @@ class AssistantInput(QPlainTextEdit):
 
 class Assistant(AgentWorkspaceMixin, QWidget):
     configs = CONFIGS
+    extra_commands = {"/install-jar": "Установить локальный JAR в mods или plugins"}
     text_file = TextFile
     new_flag = staticmethod(Event)
 
@@ -354,6 +356,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.window.demo:
             self.post("tool", "Демонстрационный профиль. Используйте команды и пример diff.")
             return
+        command, _, target = message.partition(" ")
+        if command == "/install-jar":
+            self.import_addon(target.strip() or "mods", flag)
+            return
         if self.context:
             label, body = self.context
             if self.key:
@@ -392,6 +398,31 @@ class Assistant(AgentWorkspaceMixin, QWidget):
                                       codex_path=self.settings.value("codexExecutable", ""), skills=skills,
                                       effort=self.reasoning.currentData(), progress=update)
         self.set_job(future, flag, "provider")
+
+    def import_addon(self, target, flag):
+        scope = self.scope
+        if target not in {"mods", "plugins"}:
+            self.post("tool", "Выберите /install-jar mods или /install-jar plugins.")
+            return
+        if (self.window.demo or not scope or scope[2] is None
+                or self.mode.currentData() == "read-only"):
+            self.post("tool", "Для установки нужен файловый профиль с разрешением на запись.")
+            return
+        source, _ = QFileDialog.getOpenFileName(self, "Выберите JAR для установки", filter="JAR (*.jar)")
+        if not source or scope != self.current_scope() or flag.is_set() or not self.isVisible():
+            return
+        mode = self.mode.currentData()
+        if mode == "read-only" or (mode == "confirm" and not self.confirm_action(
+                "Установить JAR", target, Path(source).name)):
+            return
+        if scope != self.current_scope() or mode != self.mode.currentData() or not self.isVisible():
+            return
+        self.start_operation("Установка Minecraft JAR", "file", command=f"{target}/{Path(source).name}")
+        self.set_job(self.executor.submit(install_jar, scope[2], source, target, flag), flag, "addon-install")
+
+    @staticmethod
+    def profile_log(files):
+        return file_query(files, "logfile", "")
 
     def set_job(self, future, flag, kind):
         self.job = (future, flag, kind)
@@ -506,9 +537,16 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             outcome = f"Правка применена. Резервная копия · {backup}" if backup else "Правка откачена."
             self.finish_operation("done", outcome)
             self.post("tool", outcome)
-        elif kind == "backup":
+        elif kind == "restore-config":
+            self.prepare_restore(result)
+        elif kind in {"file-export", "addon-install"}:
+            self.finish_operation("done", result)
+            self.pending_reply = result
+        elif kind in {"backup", "backup-follow"}:
             self.finish_operation("done", f"Создана копия · {result}")
             self.post("tool", f"Создана копия · {result}")
+            if kind == "backup-follow":
+                self.ask_provider(flag)
         else:
             argument, snapshot, output = result
             if snapshot is not None:
@@ -532,8 +570,14 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.post("tool", str(error))
             return
         decision = permission(mode, action)
+        if decision != "deny" and self.scope == self.current_scope() and not flag.is_set() and self.isVisible():
+            if action == "install_jar":
+                self.import_addon(argument, flag)
+                return
+            if self.admin_action(action, argument, flag, follow=continue_provider):
+                return
         destructive = action in {"stop", "restart"} or (
-            action == "command" and argument.partition(" ")[0] in {"kick", "ban", "pardon", "whitelist"})
+            action == "command" and argument.partition(" ")[0] in {"kick", "ban", "pardon", "whitelist", "setworldspawn", "defaultgamemode", "worldborder"})
         if decision == "allow" and action in WRITE and (destructive or self.web_requests):
             decision = "confirm"
         if decision == "deny":

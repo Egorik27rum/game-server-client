@@ -28,6 +28,9 @@ class LocalFiles(ServerFiles):
             return self.root.parent
         return self.root
 
+    def game_data_files(self):
+        return LocalFiles(self.mod_root())
+
     def mod_manifests(self):
         from .assistant_mods import inspect
 

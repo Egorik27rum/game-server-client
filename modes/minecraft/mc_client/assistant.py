@@ -10,17 +10,20 @@ from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
 from .assistant_inventory import addon_inventory, read_log_excerpt, search_configs
+from assistant_server_tools import QUERIES
 from provider_stream import api_stream, cli_stream
 
 from .host_tools import host_command
 
-READ = {"status", "logs", "logfile", "list", "read", "search", "mods", "web_read", "web_search"}
-WRITE = {"start", "stop", "restart", "command", "save", "web_download"}
+READ = {*QUERIES, "archive", "diagnose", "status", "logs", "logfile", "list", "read", "search", "mods", "web_read", "web_search"}
+WRITE = {"install_jar", "backup", "restore", "start", "stop", "restart", "command", "save", "web_download"}
 CONFIGS = {"server.properties", "whitelist.json", "ops.json", "banned-ips.json",
-           "banned-players.json"}
+           "banned-players.json", "bukkit.yml", "spigot.yml", "paper.yml",
+           "config/paper-global.yml", "config/paper-world-defaults.yml", "config/neoforge-server.toml"}
 # Avoid selectors that invoke nested commands, plugin aliases and command execution.
 COMMANDS = {"list", "say", "kick", "ban", "pardon", "whitelist", "save-all",
-            "difficulty", "time", "weather", "gamerule"}
+            "difficulty", "time", "weather", "gamerule", "seed", "tell", "me",
+            "setidletimeout", "setworldspawn", "defaultgamemode", "save-on", "worldborder", "banlist"}
 SCHEMA = {
     "type": "object",
     "properties": {name: {"type": "string"} for name in ("reply", "action", "argument", "text")},
@@ -128,6 +131,9 @@ def ask(provider, key, model, history, cancel, *, codex_path="", skills=(), effo
         "Return reply, action, argument, text as strings. "
         "Use none for a reply. Available actions: status, logs, logfile, list (root), read, search, mods, save, "
         "start, stop, restart, command, web_search, web_read, web_download. "
+        "Additional file tools: tree(directory), find(directory|glob), file_info(path), checksum(path), "
+        "tail(log path), diagnose(recent log), backups(config path), backup(config path), restore(backup path, opens a diff), archive(directory, opens a local save dialog). "
+        "install_jar(mods or plugins) opens a file chooser for the user. "
         "Use web_search with keywords for public research, and web_read with a public HTTPS URL "
         "to inspect websites, GitHub repositories and sources. Continue after receiving results "
         "and cite URLs in the final answer. Never put secrets or private information in a query. "

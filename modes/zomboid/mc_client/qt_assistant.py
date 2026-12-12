@@ -437,6 +437,14 @@ class Assistant(AgentWorkspaceMixin, QWidget):
                                       effort=self.reasoning.currentData(), progress=update)
         self.set_job(future, flag, "provider")
 
+    @staticmethod
+    def archive_files(files, directory):
+        return files.game_data_files() if directory.partition("/")[0] in {"Saves", "mods"} else files
+
+    @staticmethod
+    def profile_log(files):
+        return file_query(files, "logfile", "")
+
     def set_job(self, future, flag, kind):
         self.job = (future, flag, kind)
         self.send.setEnabled(False)
@@ -564,9 +572,16 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         elif kind == "workshop-install":
             self.finish_operation("done", result)
             self.pending_reply = result
-        elif kind == "backup":
+        elif kind == "restore-config":
+            self.prepare_restore(result)
+        elif kind in {"file-export", "addon-install"}:
+            self.finish_operation("done", result)
+            self.pending_reply = result
+        elif kind in {"backup", "backup-follow"}:
             self.finish_operation("done", f"Создана копия · {result}")
             self.post("tool", f"Создана копия · {result}")
+            if kind == "backup-follow":
+                self.ask_provider(flag)
         else:
             argument, snapshot, output = result
             if snapshot is not None:
@@ -590,6 +605,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.post("tool", str(error))
             return
         decision = permission(mode, action)
+        if decision != "deny" and self.scope == self.current_scope() and not flag.is_set() and self.isVisible():
+            if self.admin_action(action, argument, flag, follow=continue_provider):
+                return
         destructive = action in {"stop", "restart"} or (
             action == "command" and argument.partition(" ")[0] in {"quit", "kickuser", "banuser"})
         if decision == "allow" and action in WRITE and (destructive or self.web_requests):
