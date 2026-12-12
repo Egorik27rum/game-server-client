@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from mc_client.qt_window import MainWindow
 from mc_client.local_files import LocalFiles
+from mc_client.modrinth_install import Plan
 
 
 class AssistantTest(unittest.TestCase):
@@ -231,6 +232,29 @@ class AssistantTest(unittest.TestCase):
                     break
                 QTest.qWait(40)
             self.assertEqual((root / filename).read_bytes(), backup)
+
+    def test_install_mod_intent_runs_the_plan_without_provider(self):
+        with TemporaryDirectory() as directory:
+            self.window.demo = False
+            self.window.files = SimpleNamespace(files=LocalFiles(directory))
+            self.addCleanup(setattr, self.window, "files", None)
+            self.panel.settings = QSettings(str(Path(directory) / "assistant.ini"), QSettings.Format.IniFormat)
+            self.panel.mode.setCurrentIndex(2)
+            self.panel.message.setPlainText("Поставь мод Waystones на сервер")
+            plan = Plan("1.21.1", "neoforge", ())
+            with (patch("mc_client.qt_assistant.plan_mod", return_value=plan) as resolve,
+                  patch("mc_client.qt_assistant.install_plan", return_value="Waystones установлен") as install,
+                  patch.object(self.panel, "ask_provider") as ask):
+                self.panel.submit()
+                for _ in range(60):
+                    if self.panel.job is None:
+                        break
+                    QTest.qWait(40)
+            self.assertIsNone(self.panel.job)
+            self.assertEqual(resolve.call_args.args[1], "Waystones")
+            self.assertIs(install.call_args.args[1], plan)
+            ask.assert_not_called()
+            self.assertIn("Waystones установлен", self.panel.transcript.toPlainText())
 
     def test_access_modes_and_declined_action(self):
         session = Mock()

@@ -17,6 +17,7 @@ from agent_workspace import AgentWorkspaceMixin
 from .assistant import CONFIGS, READ, WRITE, ask, file_query, permission, valid_model_id, validate
 from .sftp_files import TextFile
 from .assistant_install import install_jar
+from .modrinth_install import install_plan, install_request, plan_mod
 from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_web, target
 from execution_trace import Transcript
 from .qt_assistant_skills import SkillSelection
@@ -36,7 +37,10 @@ class AssistantInput(QPlainTextEdit):
 
 class Assistant(AgentWorkspaceMixin, QWidget):
     configs = CONFIGS
-    extra_commands = {"/install-jar": "Установить локальный JAR в mods или plugins"}
+    extra_commands = {
+        "/install-mod": "Найти и установить мод Modrinth с зависимостями",
+        "/install-jar": "Установить локальный JAR в mods или plugins",
+    }
     text_file = TextFile
     new_flag = staticmethod(Event)
 
@@ -360,6 +364,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if command == "/install-jar":
             self.import_addon(target.strip() or "mods", flag)
             return
+        mod = install_request(message)
+        if mod is not None:
+            self.plan_mod_install(mod, flag)
+            return
         if self.context:
             label, body = self.context
             if self.key:
@@ -399,6 +407,36 @@ class Assistant(AgentWorkspaceMixin, QWidget):
                                       effort=self.reasoning.currentData(), progress=update)
         self.set_job(future, flag, "provider")
 
+    def plan_mod_install(self, query, flag):
+        scope = self.scope
+        if not query:
+            self.post("tool", "Укажите название или ссылку Modrinth после /install-mod.")
+            return
+        if not scope or scope[2] is None or self.mode.currentData() == "read-only":
+            self.post("tool", "Для установки нужен файловый профиль с разрешением на запись.")
+            return
+        live = self.window.output.toPlainText()[-32000:]
+        self.start_operation("Подбор совместимых модов", "web", environment="Modrinth", command=query[:150])
+        self.set_job(self.executor.submit(plan_mod, scope[2], query, live, flag), flag, "modrinth-plan")
+
+    def confirm_mod_plan(self, plan, flag):
+        self.finish_operation("done", plan.summary())
+        scope = self.scope
+        mode = self.mode.currentData()
+        if mode == "read-only":
+            self.post("tool", "Для установки включите запись.")
+            return
+        if mode == "confirm" and not self.confirm_action("Установить моды", "Modrinth", plan.summary()):
+            self.post("tool", "Установка отменена.")
+            return
+        if (scope != self.current_scope() or flag.is_set() or not self.isVisible()
+                or mode != self.mode.currentData()):
+            self.post("tool", "Профиль или доступ изменились. Повторите запрос.")
+            return
+        live = self.window.output.toPlainText()[-32000:]
+        self.start_operation("Загрузка модов и зависимостей", "file", command="mods/")
+        self.set_job(self.executor.submit(install_plan, scope[2], plan, live, flag), flag, "modrinth-install")
+
     def import_addon(self, target, flag):
         scope = self.scope
         if target not in {"mods", "plugins"}:
@@ -428,10 +466,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.job = (future, flag, kind)
         self.send.setEnabled(False)
         self.update_review()
-        self.cancel.setEnabled(kind in {"provider", "web", "search", "download"})
+        self.cancel.setEnabled(kind in {"provider", "web", "search", "download", "modrinth-plan"})
 
     def cancel_request(self):
-        if self.job and self.job[2] in {"provider", "web", "search", "download"} and not self.job[1].is_set():
+        if self.job and self.job[2] in {"provider", "web", "search", "download", "modrinth-plan"} and not self.job[1].is_set():
             future, flag, _ = self.job
             flag.set()
             future.cancel()
@@ -479,6 +517,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         try:
             result = future.result()
         except ValueError as error:
+            if kind.startswith("modrinth-"):
+                self.finish_operation("error", str(error))
+                self.pending_reply = str(error)
+                return
             self.finish_operation("error", "Операция завершилась ошибкой.")
             if kind == "download":
                 self.download_path = None
@@ -539,7 +581,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.post("tool", outcome)
         elif kind == "restore-config":
             self.prepare_restore(result)
-        elif kind in {"file-export", "addon-install"}:
+        elif kind == "modrinth-plan":
+            self.confirm_mod_plan(result, flag)
+        elif kind in {"file-export", "addon-install", "modrinth-install"}:
             self.finish_operation("done", result)
             self.pending_reply = result
         elif kind in {"backup", "backup-follow"}:
