@@ -1,8 +1,5 @@
 """Read bounded public HTTPS responses without a proxy or DNS re-resolution."""
 
-import base64
-import json
-from html.parser import HTMLParser
 from http.client import HTTPSConnection
 from ipaddress import ip_address, ip_network
 import socket
@@ -11,7 +8,11 @@ import time
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 from xml.etree import ElementTree
 
+from assistant_research import Documentation, github_view, gitlab_view, search_repositories
+
+
 READ_LIMIT = 256 * 1024
+DOCUMENTATION_LIMIT = 1024 * 1024
 DOWNLOAD_LIMIT = 8 * 1024 * 1024
 GLOBAL_V6 = ip_network("2000::/3")
 
@@ -85,7 +86,7 @@ class PublicConnection(HTTPSConnection):
         raise error
 
 
-def fetch(url, limit, cancel):
+def fetch(url, limit, cancel, *, return_url=False):
     deadline = time.monotonic() + 20
     for _ in range(4):
         if cancel.is_set() or time.monotonic() >= deadline:
@@ -126,7 +127,7 @@ def fetch(url, limit, cancel):
                             raise TimeoutError()
                         if size is not None and len(data) != int(size):
                             raise ValueError("Сайт закрыл соединение до конца загрузки.")
-                        return host, response.headers.get_content_type(), bytes(data)
+                        return url if return_url else host, response.headers.get_content_type(), bytes(data)
                     data.extend(chunk)
                     if len(data) > limit:
                         raise ValueError("Ответ превышает лимит.")
@@ -135,25 +136,6 @@ def fetch(url, limit, cancel):
             watchdog.cancel()
             connection.close()
     raise ValueError("Слишком много перенаправлений.")
-
-
-class VisibleText(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.hidden = None
-        self.text = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag in {"script", "style", "template", "noscript"} and self.hidden is None:
-            self.hidden = tag
-
-    def handle_endtag(self, tag):
-        if tag == self.hidden:
-            self.hidden = None
-
-    def handle_data(self, data):
-        if self.hidden is None and data.strip():
-            self.text.append(data.strip())
 
 
 def search_web(query, cancel):
@@ -178,50 +160,22 @@ def search_web(query, cancel):
     return "\n\n".join(results) or "Поиск не нашёл публичных HTTPS-результатов."
 
 
-def github_repository(url, cancel):
-    host, _ = target(url)
-    parts = urlsplit(url).path.strip("/").split("/")
-    if host != "github.com" or len(parts) != 2:
-        return None
-    if not all(part and all(c.isascii() and (c.isalnum() or c in "._-") for c in part)
-               and part not in {".", ".."} for part in parts):
-        return None
-    endpoint = "https://api.github.com/repos/" + "/".join(parts)
-    _, _, data = fetch(endpoint, READ_LIMIT, cancel)
-    repository = json.loads(data)
-    if not isinstance(repository, dict) or "default_branch" not in repository:
-        return None
-    _, _, data = fetch(endpoint + "/contents", READ_LIMIT, cancel)
-    files = json.loads(data)
-    if not isinstance(files, list):
-        files = []
-    entries = [f"{entry['type']} {entry['name']} {entry.get('download_url') or entry.get('html_url')}"
-               for entry in files[:60]]
-    readme = ""
-    if any(entry["name"].lower().startswith("readme") for entry in files):
-        _, _, data = fetch(endpoint + "/readme", READ_LIMIT, cancel)
-        value = json.loads(data)
-        if value.get("encoding") == "base64":
-            readme = base64.b64decode(value["content"]).decode("utf-8", "replace")
-    metadata = f"{url}\n{repository.get('description') or ''}\nВетка: {repository['default_branch']}"
-    return host, "\n".join([metadata, *entries, "", readme])[:16000]
+def search_github(query, cancel):
+    return search_repositories(query, cancel, fetch)
 
 
 def read_page(url, cancel):
-    repo = github_repository(url, cancel)
-    if repo is not None:
-        return repo
-    parts = urlsplit(url)
-    path = parts.path.strip("/").split("/")
-    if parts.netloc == "github.com" and len(path) >= 5 and path[2] == "blob":
-        url = "https://raw.githubusercontent.com/" + "/".join(path[:2] + path[3:])
-    host, mime, data = fetch(url, READ_LIMIT, cancel)
+    repository = github_view(url, cancel, fetch, target) or gitlab_view(url, cancel, fetch, target)
+    if repository is not None:
+        return repository
+    final_url, mime, data = fetch(url, DOCUMENTATION_LIMIT, cancel, return_url=True)
+    host, _ = target(final_url)
     if (not mime.startswith("text/") and mime not in {"application/json", "application/xml"}
             or b"\0" in data):
         raise ValueError("Для чтения выберите текстовую страницу или исходник в режиме Raw.")
     text = data.decode("utf-8-sig", "replace")
     if mime == "text/html":
-        parser = VisibleText()
+        parser = Documentation(final_url, target)
         parser.feed(text)
-        text = "\n".join(parser.text)
+        text = parser.body()
     return host, text[:16000]

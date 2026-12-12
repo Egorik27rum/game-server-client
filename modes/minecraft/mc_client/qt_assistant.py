@@ -2,13 +2,14 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
 from queue import Empty, SimpleQueue
 import re
 from threading import Event
 
 from PySide6.QtCore import QIODevice, QSaveFile, QSettings, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
     QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -17,8 +18,9 @@ from agent_workspace import AgentWorkspaceMixin
 from .assistant import CONFIGS, READ, WRITE, ask, file_query, permission, valid_model_id, validate
 from .sftp_files import TextFile
 from .assistant_install import install_jar
-from .modrinth_install import install_plan, install_request, plan_mod
-from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_web, target
+from .modrinth_install import install_plan, install_request
+from .curseforge_install import plan_catalog_install
+from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_github, search_web, target
 from execution_trace import Transcript
 from .qt_assistant_skills import SkillSelection
 from .qt_editor import paint_background_dots
@@ -38,7 +40,7 @@ class AssistantInput(QPlainTextEdit):
 class Assistant(AgentWorkspaceMixin, QWidget):
     configs = CONFIGS
     extra_commands = {
-        "/install-mod": "Найти и установить мод Modrinth с зависимостями",
+        "/install-mod": "Найти и установить мод из Modrinth или CurseForge",
         "/install-jar": "Установить локальный JAR в mods или plugins",
     }
     text_file = TextFile
@@ -58,7 +60,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.skills = SkillSelection(self.settings)
         self.download_path = None
         self.history = []
+        self.curseforge_key = os.environ.get("CURSEFORGE_API_KEY", "")
         self.web_requests = set()
+        self.research_sources = []
         self.dispatched_writes = set()
         self.turn_request = ""
         self.snapshots = {}
@@ -97,6 +101,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.mode.addItem(name, value)
         controls.addWidget(self.mode)
         controls.addStretch()
+        curseforge = QPushButton("CurseForge")
+        curseforge.setToolTip("Ключ CurseForge Core API для текущего запуска")
+        curseforge.clicked.connect(self.configure_curseforge)
+        controls.addWidget(curseforge)
         skills = QPushButton("Навыки")
         skills.clicked.connect(lambda: self.skills.edit(self))
         controls.addWidget(skills)
@@ -149,12 +157,17 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.set_job(self.executor.submit(fetch, url, DOWNLOAD_LIMIT, flag), flag, "download")
 
     def start_web_read(self, url, flag):
+        self.operation_source = url
         self.start_operation("Чтение публичной страницы", "web", command="read HTTPS")
         self.set_job(self.executor.submit(read_page, url, flag), flag, "web")
 
     def start_web_search(self, query, flag):
         self.start_operation("Поиск в интернете", "web", command="search")
         self.set_job(self.executor.submit(search_web, query, flag), flag, "search")
+
+    def start_repository_search(self, query, flag):
+        self.start_operation("Поиск репозиториев", "web", environment="GitLab" if query.lower().startswith("gitlab:") else "GitHub", command=query[:120])
+        self.set_job(self.executor.submit(search_github, query, flag), flag, "search")
 
     def complete_download(self, data):
         path = self.download_path
@@ -308,6 +321,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.job[1].set()
         self.history.clear()
         self.web_requests.clear()
+        self.research_sources.clear()
         self.dispatched_writes.clear()
         self.turn_request = ""
         self.snapshots.clear()
@@ -347,6 +361,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.thread is None:
             self.new_thread()
         self.web_requests.clear()
+        self.research_sources.clear()
         self.dispatched_writes.clear()
         self.turn_request = message.replace(self.key, "[скрыто]") if self.key else message
         self.steps = 0
@@ -379,7 +394,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
     def ask_provider(self, flag):
         if flag.is_set() or self.scope != self.current_scope() or not self.isVisible():
             return
-        if self.steps >= 8:
+        if self.steps >= 22:
             self.post("tool", "Достигнут предел операций для одного запроса.")
             return
         self.steps += 1
@@ -390,7 +405,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.turn_request and not any(item["role"] == "user" and item["content"] == self.turn_request
                                          for item in history):
             history.insert(0, {"role": "user", "content": self.turn_request})
-        if len(self.web_requests) >= 5:
+        if self.research_sources:
+            history.append({"role": "tool", "content": "Public sources already read: " + ", ".join(self.research_sources)})
+        if len(self.web_requests) >= 14:
             history.append({"role": "tool", "content": "Web budget exhausted. Answer from available sources."})
         progress = SimpleQueue()
         self.progress = progress
@@ -407,17 +424,23 @@ class Assistant(AgentWorkspaceMixin, QWidget):
                                       effort=self.reasoning.currentData(), progress=update)
         self.set_job(future, flag, "provider")
 
+    def configure_curseforge(self):
+        value, accepted = QInputDialog.getText(self, "CurseForge", "Ключ CurseForge Core API",
+                                                QLineEdit.EchoMode.Password, self.curseforge_key)
+        if accepted:
+            self.curseforge_key = value.strip()
+
     def plan_mod_install(self, query, flag):
         scope = self.scope
         if not query:
-            self.post("tool", "Укажите название или ссылку Modrinth после /install-mod.")
+            self.post("tool", "Укажите название мода или ссылку Modrinth или CurseForge после /install-mod.")
             return
         if not scope or scope[2] is None or self.mode.currentData() == "read-only":
             self.post("tool", "Для установки нужен файловый профиль с разрешением на запись.")
             return
         live = self.window.output.toPlainText()[-32000:]
-        self.start_operation("Подбор совместимых модов", "web", environment="Modrinth", command=query[:150])
-        self.set_job(self.executor.submit(plan_mod, scope[2], query, live, flag), flag, "modrinth-plan")
+        self.start_operation("Подбор совместимых модов", "web", environment="Каталог модов", command=query[:150])
+        self.set_job(self.executor.submit(plan_catalog_install, scope[2], query, live, flag, self.curseforge_key), flag, "modrinth-plan")
 
     def confirm_mod_plan(self, plan, flag):
         self.finish_operation("done", plan.summary())
@@ -426,7 +449,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if mode == "read-only":
             self.post("tool", "Для установки включите запись.")
             return
-        if mode == "confirm" and not self.confirm_action("Установить моды", "Modrinth", plan.summary()):
+        if mode == "confirm" and not self.confirm_action("Установить моды", plan.source, plan.summary()):
             self.post("tool", "Установка отменена.")
             return
         if (scope != self.current_scope() or flag.is_set() or not self.isVisible()
@@ -554,7 +577,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if kind == "web":
             host, body = result
             self.finish_operation("done", body)
-            self.post("tool", f"Публичный источник {host}\n{body}", preview=f"Прочитан источник {host}.")
+            url = getattr(self, "operation_source", host)
+            if url not in self.research_sources:
+                self.research_sources.append(url)
+            self.post("tool", f"Публичный источник {url}\n{body}", preview=f"Прочитан источник {host}.")
             self.ask_provider(flag)
         elif kind == "search":
             self.finish_operation("done", result)
@@ -644,9 +670,16 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if (scope != self.current_scope() or flag.is_set() or not self.isVisible()
                 or mode != self.mode.currentData()):
             return
-        if action in {"web_read", "web_search"}:
-            if len(self.web_requests) >= 5 or (action, argument) in self.web_requests:
-                self.post("tool", "Поиск завершён. Используйте уже полученные источники.")
+        if action in {"web_read", "web_search", "repo_search"}:
+            if len(self.web_requests) >= 14:
+                self.post("tool", "Достигнут предел внешнего поиска. Ответьте по полученным источникам.")
+                if continue_provider:
+                    self.ask_provider(flag)
+                return
+            if (action, argument) in self.web_requests:
+                self.post("tool", "Этот запрос уже выполнен. Выберите другой источник или ответьте по найденному.")
+                if continue_provider:
+                    self.ask_provider(flag)
                 return
             if action == "web_read":
                 try:
@@ -657,6 +690,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.web_requests.add((action, argument))
             if action == "web_search":
                 self.start_web_search(argument, flag)
+            elif action == "repo_search":
+                self.start_repository_search(argument, flag)
             else:
                 self.start_web_read(argument, flag)
             return

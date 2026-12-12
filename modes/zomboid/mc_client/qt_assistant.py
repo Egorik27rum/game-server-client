@@ -17,7 +17,7 @@ from agent_workspace import AgentWorkspaceMixin
 from .assistant import CONFIGS, READ, WRITE, ask, file_query, permission, valid_model_id, validate
 from .sftp_files import TextFile
 from .workshop_install import INI_NAME, install, install_request, read_plan
-from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_web, target
+from .assistant_web import DOWNLOAD_LIMIT, fetch, read_page, search_github, search_web, target
 from execution_trace import Transcript
 from .qt_assistant_skills import SkillSelection
 from .qt_editor import paint_background_dots
@@ -55,6 +55,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.download_path = None
         self.history = []
         self.web_requests = set()
+        self.research_sources = []
         self.dispatched_writes = set()
         self.turn_request = ""
         self.snapshots = {}
@@ -145,12 +146,17 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         self.set_job(self.executor.submit(fetch, url, DOWNLOAD_LIMIT, flag), flag, "download")
 
     def start_web_read(self, url, flag):
+        self.operation_source = url
         self.start_operation("Чтение публичной страницы", "web", command="read HTTPS")
         self.set_job(self.executor.submit(read_page, url, flag), flag, "web")
 
     def start_web_search(self, query, flag):
         self.start_operation("Поиск в интернете", "web", command="search")
         self.set_job(self.executor.submit(search_web, query, flag), flag, "search")
+
+    def start_repository_search(self, query, flag):
+        self.start_operation("Поиск репозиториев", "web", environment="GitLab" if query.lower().startswith("gitlab:") else "GitHub", command=query[:120])
+        self.set_job(self.executor.submit(search_github, query, flag), flag, "search")
 
     def complete_download(self, data):
         path = self.download_path
@@ -304,6 +310,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.job[1].set()
         self.history.clear()
         self.web_requests.clear()
+        self.research_sources.clear()
         self.dispatched_writes.clear()
         self.turn_request = ""
         self.snapshots.clear()
@@ -343,6 +350,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.thread is None:
             self.new_thread()
         self.web_requests.clear()
+        self.research_sources.clear()
         self.dispatched_writes.clear()
         self.turn_request = message.replace(self.key, "[скрыто]") if self.key else message
         self.steps = 0
@@ -409,7 +417,7 @@ class Assistant(AgentWorkspaceMixin, QWidget):
     def ask_provider(self, flag):
         if flag.is_set() or self.scope != self.current_scope() or not self.isVisible():
             return
-        if self.steps >= 8:
+        if self.steps >= 22:
             self.post("tool", "Достигнут предел операций для одного запроса.")
             return
         self.steps += 1
@@ -420,7 +428,9 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if self.turn_request and not any(item["role"] == "user" and item["content"] == self.turn_request
                                          for item in history):
             history.insert(0, {"role": "user", "content": self.turn_request})
-        if len(self.web_requests) >= 5:
+        if self.research_sources:
+            history.append({"role": "tool", "content": "Public sources already read: " + ", ".join(self.research_sources)})
+        if len(self.web_requests) >= 14:
             history.append({"role": "tool", "content": "Web budget exhausted. Answer from available sources."})
         progress = SimpleQueue()
         self.progress = progress
@@ -542,7 +552,10 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if kind == "web":
             host, body = result
             self.finish_operation("done", body)
-            self.post("tool", f"Публичный источник {host}\n{body}", preview=f"Прочитан источник {host}.")
+            url = getattr(self, "operation_source", host)
+            if url not in self.research_sources:
+                self.research_sources.append(url)
+            self.post("tool", f"Публичный источник {url}\n{body}", preview=f"Прочитан источник {host}.")
             self.ask_provider(flag)
         elif kind == "search":
             self.finish_operation("done", result)
@@ -632,9 +645,16 @@ class Assistant(AgentWorkspaceMixin, QWidget):
         if (scope != self.current_scope() or flag.is_set() or not self.isVisible()
                 or mode != self.mode.currentData()):
             return
-        if action in {"web_read", "web_search"}:
-            if len(self.web_requests) >= 5 or (action, argument) in self.web_requests:
-                self.post("tool", "Поиск завершён. Используйте уже полученные источники.")
+        if action in {"web_read", "web_search", "repo_search"}:
+            if len(self.web_requests) >= 14:
+                self.post("tool", "Достигнут предел внешнего поиска. Ответьте по полученным источникам.")
+                if continue_provider:
+                    self.ask_provider(flag)
+                return
+            if (action, argument) in self.web_requests:
+                self.post("tool", "Этот запрос уже выполнен. Выберите другой источник или ответьте по найденному.")
+                if continue_provider:
+                    self.ask_provider(flag)
                 return
             if action == "web_read":
                 try:
@@ -645,6 +665,8 @@ class Assistant(AgentWorkspaceMixin, QWidget):
             self.web_requests.add((action, argument))
             if action == "web_search":
                 self.start_web_search(argument, flag)
+            elif action == "repo_search":
+                self.start_repository_search(argument, flag)
             else:
                 self.start_web_read(argument, flag)
             return

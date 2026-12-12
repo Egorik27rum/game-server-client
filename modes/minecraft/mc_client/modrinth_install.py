@@ -35,6 +35,7 @@ class Artifact:
     url: str
     digest: str
     size: int
+    algorithm: str = "sha512"
 
 
 @dataclass(frozen=True)
@@ -42,9 +43,10 @@ class Plan:
     game: str
     loader: str
     artifacts: tuple
+    source: str = "Modrinth"
 
     def summary(self):
-        return f"Minecraft {self.game} · {self.loader}\n" + "\n".join(
+        return f"Minecraft {self.game} · {self.loader} · {self.source}\n" + "\n".join(
             f"{item.project} · {item.version} · {item.filename}" for item in self.artifacts)
 
 
@@ -124,10 +126,20 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def open_modrinth(url, host):
+class CatalogRedirect(HTTPRedirectHandler):
+    def __init__(self, hosts):
+        self.hosts = hosts
+
+    def redirect_request(self, request, fp, code, message, headers, newurl):
+        if not any(approved_url(newurl, host) for host in self.hosts):
+            return None
+        return super().redirect_request(request, fp, code, message, headers, newurl)
+
+
+def open_modrinth(url, host, *, redirect_hosts=()):
     if not approved_url(url, host):
         raise ValueError("Адрес файла или API выходит за пределы Modrinth.")
-    return build_opener(NoRedirect()).open(Request(url, headers={
+    return build_opener(CatalogRedirect(redirect_hosts) if redirect_hosts else NoRedirect()).open(Request(url, headers={
         "User-Agent": "Egorik27rum/ServerDeck (github.com/Egorik27rum/game-server-client)",
     }), timeout=20)
 
@@ -169,8 +181,9 @@ def choose_project(target, game, loader):
     matches = exact or hits
     if len(matches) != 1:
         choices = ", ".join(f"{hit['title']} (https://modrinth.com/mod/{hit['slug']})" for hit in matches[:5])
-        raise ValueError("Уточните ссылку на мод: " + choices if choices
-                         else f"Подходящие моды не найдены для Minecraft {game} · {loader}.")
+        if choices:
+            raise ValueError("Уточните ссылку на мод: " + choices)
+        raise ModNotFound(f"Подходящие моды Modrinth не найдены для Minecraft {game} · {loader}.")
     return api(f"project/{identifier(matches[0]['project_id'])}"), ""
 
 
@@ -187,6 +200,10 @@ def get_artifact(project, edition):
             or not 0 < file["size"] <= MAX_JAR or not approved_url(file["url"], "cdn.modrinth.com")):
         raise ValueError(f"Недоступен проверяемый JAR для {project}.")
     return Artifact(project, edition["version_number"], file["filename"], file["url"], digest, file["size"])
+
+
+class ModNotFound(ValueError):
+    pass
 
 
 class Resolver:
@@ -210,6 +227,9 @@ class Resolver:
             self.projects[project_id] = api(f"project/{project_id}")
         return self.projects[project_id]
 
+    def artifact(self, project, edition):
+        return get_artifact(project["title"], edition)
+
     def visit(self, project_id, selected, active):
         if self.cancel.is_set():
             raise ValueError("Установка отменена.")
@@ -227,7 +247,8 @@ class Resolver:
         if pin := self.pins.get(project_id):
             versions = [item for item in versions if pin in (item["id"], item["version_number"])]
         if not versions:
-            raise ValueError(f"Нет совместимой версии {project['title']} для {self.game} · {self.loader}.")
+            error = ValueError if active else ModNotFound
+            raise error(f"Нет совместимой версии {project['title']} для {self.game} · {self.loader}.")
         edition = max(versions, key=lambda version: (
             version.get("version_type") == "release", version.get("date_published", "")))
         for dependency in edition.get("dependencies", ()):
@@ -249,7 +270,7 @@ class Resolver:
                     return False
             if self.visit(required, selected, active | {project_id}) is False:
                 return False
-        selected[project_id] = edition, get_artifact(project["title"], edition)
+        selected[project_id] = edition, self.artifact(project, edition)
         return True
 
     def plan(self, root):
@@ -280,10 +301,15 @@ def plan_mod(files, target, live, cancel):
 
 
 def download(item, path, cancel):
-    digest = hashlib.sha512()
+    host = urlsplit(item.url).netloc
+    approved = {"sha512": {"cdn.modrinth.com"},
+                "sha1": {"edge.forgecdn.net", "mediafilez.forgecdn.net", "media.forgecdn.net"}}
+    if host not in approved.get(item.algorithm, ()):
+        raise ValueError("Неизвестный источник JAR.")
+    digest = hashlib.new(item.algorithm)
     remaining = item.size
     try:
-        with open_modrinth(item.url, "cdn.modrinth.com") as incoming, path.open("xb") as target:
+        with open_modrinth(item.url, host, redirect_hosts=approved[item.algorithm]) as incoming, path.open("xb") as target:
             while data := incoming.read(1024**2):
                 remaining -= len(data)
                 if remaining < 0 or cancel.is_set():
@@ -291,9 +317,9 @@ def download(item, path, cancel):
                 digest.update(data)
                 target.write(data)
     except URLError as error:
-        raise ValueError(f"Не удалось скачать {item.filename} из Modrinth.") from error
+        raise ValueError(f"Не удалось скачать {item.filename} из каталога модов.") from error
     if remaining or digest.hexdigest() != item.digest:
-        raise ValueError(f"SHA-512 или размер {item.filename} не совпадает с каталогом.")
+        raise ValueError(f"Контрольная сумма или размер {item.filename} не совпадает с каталогом.")
 
 
 def mod_ids(stream, loader):
@@ -361,7 +387,7 @@ def install_plan(files, plan, live, cancel):
                         if name.casefold() != item.filename.casefold() and not ids & new_ids:
                             continue
                         stream.seek(0)
-                        digest = hashlib.sha512()
+                        digest = hashlib.new(item.algorithm)
                         if attrs.st_size == item.size:
                             while chunk := stream.read(1024**2):
                                 if cancel.is_set():

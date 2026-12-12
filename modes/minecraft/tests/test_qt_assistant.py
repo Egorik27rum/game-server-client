@@ -242,7 +242,7 @@ class AssistantTest(unittest.TestCase):
             self.panel.mode.setCurrentIndex(2)
             self.panel.message.setPlainText("Поставь мод Waystones на сервер")
             plan = Plan("1.21.1", "neoforge", ())
-            with (patch("mc_client.qt_assistant.plan_mod", return_value=plan) as resolve,
+            with (patch("mc_client.qt_assistant.plan_catalog_install", return_value=plan) as resolve,
                   patch("mc_client.qt_assistant.install_plan", return_value="Waystones установлен") as install,
                   patch.object(self.panel, "ask_provider") as ask):
                 self.panel.submit()
